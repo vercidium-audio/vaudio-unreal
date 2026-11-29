@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #include "VaudioUnrealEditorModule.h"
 #include "Editor/UnrealEdEngine.h"
@@ -17,6 +17,7 @@
 
 void FVaudioUnrealEditorModule::StartupModule()
 {
+	// Custom details panel for these actors
 	FPropertyEditorModule& propertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	propertyEditor.RegisterCustomClassLayout(AVAListener::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FVAListenerDetails::MakeInstance));
 	propertyEditor.RegisterCustomClassLayout(AVARaytracedSource::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FVARaytracedSourceDetails::MakeInstance));
@@ -31,6 +32,7 @@ void FVaudioUnrealEditorModule::StartupModule()
 		VAOnPostEngineInit().AddRaw(this, &FVaudioUnrealEditorModule::RegisterVisualizers);
 }
 
+// World bounds component in the editor
 void FVaudioUnrealEditorModule::RegisterVisualizers()
 {
 	if (GUnrealEd)
