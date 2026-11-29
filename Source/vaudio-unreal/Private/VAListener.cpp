@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #include "VAListener.h"
 #include "VAEngineCompat.h"
@@ -24,13 +24,12 @@ AVAListener::AVAListener()
 	bAffectsGroupedEAX = false;
 }
 
-// Runs once when this listener begins play, whether or not it's current. Properties are pushed by Activate instead
+// Runs when this listener begins play, whether or not it's current. Properties are pushed by Activate instead
 void AVAListener::InitializeTypeSpecific()
 {
-	// Initialise the submix
 	if (ListenerReverbSubmix)
 	{
-		// Listeners that share a submix share its reverb effect, otherwise the submix would run one reverb per listener in series, the current one feeding through the others' stale settings
+		// Listeners that share a submix share its reverb effect, otherwise the submix would run one reverb per listener
 		for (AVAListener* other : AudioWorld->GetListeners())
 		{
 			if (other->ListenerReverbSubmix == ListenerReverbSubmix && other->ListenerReverbPreset)
@@ -41,6 +40,7 @@ void AVAListener::InitializeTypeSpecific()
 		}
 
 		// Owned by the VAWorld, since it can outlive the listener that created it. Silent until the first EAX
+		// TODO - why silent? Sounds shouldn't play until reverb rays have been cast
 		if (!ListenerReverbPreset)
 		{
 			ListenerReverbPreset = VACreateSilentReverbPreset(AudioWorld);
@@ -67,7 +67,7 @@ void AVAListener::DetachFromWorld()
 
 void AVAListener::SetCurrent(bool value)
 {
-	// Not in a world yet, e.g. set before BeginPlay. RegisterListener reads the flag when this listener joins
+	// Bail if we're not in a world yet, e.g. set before BeginPlay
 	if (!IsRegistered())
 	{
 		bCurrent = value;
@@ -94,7 +94,7 @@ bool AVAListener::Activate(VAEmitter* sharedHandle)
 		AdoptEmitter(sharedHandle);
 		UpdateVAEmitter();
 
-		// While this listener is still joining the world, its visualisations start once it has joined instead
+		// Initialise the visualisation component now that we are in the world
 		if (IsRegistered())
 			InitializeVisualisations();
 
@@ -103,7 +103,7 @@ bool AVAListener::Activate(VAEmitter* sharedHandle)
 
 	CreateEmitter();
 
-	// Ray counts are set before targets are added
+	// TODO - this just calls VAPushEmitterProperties(Emitter, *this);, shouldn't we do that when creating the emitter above? 
 	UpdateVAEmitter();
 
 	if (AudioWorld->AddEmitterToWorld(this))
@@ -116,7 +116,7 @@ bool AVAListener::Activate(VAEmitter* sharedHandle)
 
 void AVAListener::Deactivate()
 {
-	// The next current listener takes the handle, so its visualisation callback and ray counts are cleared first
+	// A new listener is now current, so disable our visualisation component
 	TeardownVisualisations();
 
 	bCurrent = false;
@@ -135,7 +135,7 @@ void AVAListener::AddTarget(VAEmitter* target, const FString& name)
 		// Every emitter in the world is a target, so only say it once
 		if (!warnedNoTargetRays)
 		{
-			VA_ERROR_NAMED(TEXT("Cannot determine how muffled other sounds are. Increase its occlusion or permeation ray counts and try again."));
+			VA_ERROR_NAMED(TEXT("Cannot determine how muffled other sounds are. Increase the occlusion or permeation ray counts and try again."));
 			warnedNoTargetRays = true;
 		}
 
@@ -155,7 +155,7 @@ void AVAListener::AddTarget(VAEmitter* target, const FString& name)
 			break;
 
 		case VA_FEATURE_DISABLED:
-			VA_ERROR_NAMED(TEXT("Failed to add target '%s' as this listener casts neither occlusion nor permeation rays."), *name);
+			VA_ERROR_NAMED(TEXT("Failed to add target '%s' as this listener does not cast occlusion or permeation rays."), *name);
 			break;
 
 		default:
@@ -170,7 +170,7 @@ void AVAListener::DeinitializeTypeSpecific()
 	{
 		bool shared = AudioWorld && AudioWorld->GetListeners().ContainsByPredicate([this](AVAListener* other) { return other != this && other->ListenerReverbPreset == ListenerReverbPreset; });
 
-		// The last listener using it removes it
+		// Remove the submix if all listeners have been removed
 		if (!shared)
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, ListenerReverbSubmix, ListenerReverbPreset);
 

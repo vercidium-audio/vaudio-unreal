@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #include "VAStreamSource.h"
 #include "VAEngineCompat.h"
@@ -13,10 +13,10 @@ static int32 GetBytesPerFrame(EVAStreamFormat Format)
 {
 	switch (Format)
 	{
-	case EVAStreamFormat::Mono8: return 1;
-	case EVAStreamFormat::Mono16: return 2;
-	case EVAStreamFormat::Stereo8: return 2;
-	case EVAStreamFormat::Stereo16: return 4;
+		case EVAStreamFormat::Mono8: return 1;
+		case EVAStreamFormat::Mono16: return 2;
+		case EVAStreamFormat::Stereo8: return 2;
+		case EVAStreamFormat::Stereo16: return 4;
 	}
 
 	return 2;
@@ -48,14 +48,13 @@ bool AVAStreamSource::OpenStream(EVAStreamFormat Format, int32 SampleRate)
 	AcceptedByteCount = 0;
 	DroppedByteCount = 0;
 
-	// Raytracing doesn't need the sound, so the stream still opens without an audio device
+	// Allow the stream to open even without an audio device
 	if (!GetWorld()->GetAudioDeviceRaw())
 	{
 		VA_LOG_NAMED(TEXT("No audio device, so the stream is raytraced but not heard"));
 		return true;
 	}
 
-	// TickTypeSpecific starts the sound once it's inside the bounds
 	if (IsSilencedByBounds())
 	{
 		bStoppedByBounds = true;
@@ -69,7 +68,7 @@ void AVAStreamSource::TickTypeSpecific(float DeltaTime)
 {
 	Super::TickTypeSpecific(DeltaTime);
 
-	// A stream is continuous, so like a loop it plays again once back inside the bounds, but not if it stopped for another reason
+	// A stream is continuous, so it resumes play when moving back inside the bounds (if not manually paused/stopped)
 	if (IsSilencedByBounds())
 	{
 		bStoppedByBounds |= Playback.HasSound();
@@ -80,7 +79,7 @@ void AVAStreamSource::TickTypeSpecific(float DeltaTime)
 	if (!bStoppedByBounds)
 		return;
 
-	// Audio queued before it left is dropped
+	// Drop queued audio while we're paused/stopped/outside bounds
 	bStoppedByBounds = false;
 	StreamWave->ResetAudio();
 	StartSound();
@@ -135,7 +134,7 @@ void AVAStreamSource::PushAudioData(const uint8* Data, int32 NumBytes)
 		return;
 	}
 
-	// Data that arrives before the muffling and reverb results is dropped, so the stream never plays unmuffled or without reverb
+	// Wait for raytracing to complete first
 	if (!bStreamReady)
 	{
 		if (!IsReadyToPlay())
@@ -149,7 +148,7 @@ void AVAStreamSource::PushAudioData(const uint8* Data, int32 NumBytes)
 
 	AcceptedByteCount += NumBytes;
 
-	// Nothing consumes the queue without a playing sound, so don't grow it. Audio queued while paused would play late
+	// Drop audio while paused
 	if (!Playback.HasSound() || Playback.IsPaused())
 		return;
 
@@ -190,7 +189,7 @@ void AVAStreamSource::Stop()
 
 void AVAStreamSource::Seek(float Time)
 {
-	VA_WARN_NAMED(TEXT("A VAStreamSource can't seek, as it only plays the audio pushed to it"));
+	VA_WARN_NAMED(TEXT("A VAStreamSource can't seek, as it only plays the audio streamed to it"));
 }
 
 void AVAStreamSource::DeinitializeTypeSpecific()

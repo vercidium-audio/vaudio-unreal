@@ -1,4 +1,4 @@
-// AI-created
+// Human-reviewed
 
 #include "VAWorld.h"
 #include "VAEngineCompat.h"

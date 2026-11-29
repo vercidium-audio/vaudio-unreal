@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #pragma once
 
@@ -8,7 +8,7 @@ extern "C" {
 #include "vaudio.h"
 }
 
-// VAFloat matches FVector's precision on each engine, so positions go into the SDK without narrowing
+// VAFloat must match FVector's precision on each engine, so positions can be passed to the SDK without narrowing
 static_assert(VA_FLOAT_SIZE == VA_EXPECTED_FLOAT_SIZE, "vaudio-unreal needs the " VA_SDK_PRECISION_NAME " precision Vercidium Audio SDK (" VA_SDK_FOLDER_NAME ") on this engine version, but Source/ThirdParty/vaudio/include/vaudio.h is the other precision");
 
 static inline VAVector FVectorToVAVector(const FVector& vector)
@@ -22,8 +22,7 @@ static inline void vaEmitterSetPositionUnreal(VAEmitter* emitter, const FVector&
 	vaEmitterSetPosition(emitter, FVectorToVAVector(position));
 }
 
-// VAColor (byte RGBA) <-> FColor (byte RGBA) helpers. FColor rather than FLinearColor since these
-// are raw debug-visualisation bytes with no gamma/lighting meaning - a direct copy, no sRGB round-trip.
+// VAColor (byte RGBA) <-> FColor (byte RGBA) helpers. No gamma/lighting/sRGB
 static inline VAColor FColorToVA(const FColor& color)
 {
 	return vaColorCreate(color.R, color.G, color.B, color.A);
@@ -84,7 +83,7 @@ static VAMatrix MakeScaleRotTransMatrix(const FTransform& T)
 	return vaMatrixMultiply(&ScaleMat, &RotTrans);
 }
 
-// Swaps the axes around (local X to Unreal Y, Y to Z, Z to X), so a Y-up SDK primitive stands up in Unreal's Z-up space. It's a rotation rather than a mirror, so it can go in the transform
+// Swaps the axes around (local X to Unreal Y, Y to Z, Z to X), so a Y-up SDK primitive (e.g. capsule) stands up in Unreal's Z-up space
 static VAMatrix MakeYUpToZUpRotTransMatrix(const FTransform& transform)
 {
 	VAMatrix axes = vaMatrixCreate(
@@ -98,7 +97,7 @@ static VAMatrix MakeYUpToZUpRotTransMatrix(const FTransform& transform)
 	return vaMatrixMultiply(&axes, &rotTrans);
 }
 
-// The SDK capsule runs along its local Y, an Unreal capsule along its local Z
+// The SDK capsule runs along its local Y, vs Unreal capsule along its local Z
 static inline void vaCapsulePrimitiveSetTransformUnreal(VACapsulePrimitive* capsule, const FTransform& transform)
 {
 	VAMatrix matrix = MakeYUpToZUpRotTransMatrix(transform);
@@ -111,7 +110,9 @@ static inline void vaPrismPrimitiveSetTransformUnreal(VAPrismPrimitive* prism, c
 	vaPrismPrimitiveSetTransform(prism, &matrix);
 }
 
-// A plane's normal is its local Y, with its width along local X and its height along local Z. Cycling those axes puts the normal on the box's flat axis, and is a rotation rather than a mirror, so it can go in the transform. Scale goes in the plane's width and height instead
+// A plane's normal is its local Y, with its width along local X and its height along local Z.
+// Cycling those axes puts the normal on the box's flat axis.
+// Scale is set via the plane's width and height properties rather than the transform
 static inline void vaPlanePrimitiveSetFromBoxUnreal(VAPlanePrimitive* plane, const FVector& boxSize, const FVector& scale, const FTransform& transform)
 {
 	int32 normalAxis = boxSize.X <= boxSize.Y && boxSize.X <= boxSize.Z ? 0 : (boxSize.Y <= boxSize.Z ? 1 : 2);
@@ -134,7 +135,8 @@ static inline void vaPlanePrimitiveSetFromBoxUnreal(VAPlanePrimitive* plane, con
 	vaPlanePrimitiveSetTransform(plane, &matrix);
 }
 
-// A heightmap is Y-up with its grid along local X and Z. Scale goes in the heightmap's own scale rather than the transform
+// A heightmap is Y-up with its grid along local X and Z.
+// Scale is set via the heightmap's own scale property rather than the transform
 static inline void vaHeightmapPrimitiveSetTransformUnreal(VAHeightmapPrimitive* heightmap, const FTransform& transform)
 {
 	VAMatrix matrix = MakeYUpToZUpRotTransMatrix(transform);

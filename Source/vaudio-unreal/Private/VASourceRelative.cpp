@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #include "VASourceRelative.h"
 #include "VAEmitterHandle.h"
@@ -23,7 +23,7 @@ void AVASourceRelative::BeginPlay()
 
 	if (SourceSounds.Num() == 0)
 	{
-		VA_WARN_NAMED(TEXT("Has no SourceSounds and will not play sound%s"), VANeverDestroyedSuffix(bAutoDestroy));
+		VA_WARN_NAMED(TEXT("Cannot play as it has no SourceSounds%s"), VANeverDestroyedSuffix(bAutoDestroy));
 		SetActorTickEnabled(false);
 		return;
 	}
@@ -32,7 +32,7 @@ void AVASourceRelative::BeginPlay()
 	{
 		if (!SourceSounds[i])
 		{
-			VA_WARN_NAMED(TEXT("Will not play as it has a null sound assigned to index %d%s"), i, VANeverDestroyedSuffix(bAutoDestroy));
+			VA_WARN_NAMED(TEXT("Cannot play as it has a null sound assigned to index %d%s of SourceSounds"), i, VANeverDestroyedSuffix(bAutoDestroy));
 			SetActorTickEnabled(false);
 			return;
 		}
@@ -45,7 +45,6 @@ void AVASourceRelative::BeginPlay()
 void AVASourceRelative::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
-
 	Playback.Stop();
 }
 
@@ -77,7 +76,7 @@ bool AVASourceRelative::Play(float StartTime)
 	if (!bValidConfig)
 		return false;
 
-	// Waits for the listener's reverb, so the sound never plays through the submix's default reverb. Tick plays it once ready, like Godot's VASourceRelative
+	// Must wait for the listener's reverb rays
 	if (!IsReadyToPlay())
 	{
 		bPlayPending = true;
@@ -92,7 +91,7 @@ bool AVASourceRelative::Play(float StartTime)
 	// Play() may be called before this tick's update
 	UpdatePlayback();
 
-	// Having no audio device (e.g. -nosound) isn't worth a warning
+	// No audio device (e.g. -nosound)
 	if (!GetWorld()->GetAudioDeviceRaw())
 	{
 		VA_LOG_NAMED(TEXT("No audio device, so the source is not heard"));
@@ -106,7 +105,7 @@ bool AVASourceRelative::Play(float StartTime)
 
 	if (!component)
 	{
-		VA_WARN_NAMED(TEXT("Play failed. Check if this actor was correctly spawned, or if the Unreal World allows audio playback"));
+		VA_WARN_NAMED(TEXT("Failed to play the sound. Check if this actor was correctly spawned, or if the Unreal World allows audio playback"));
 		return false;
 	}
 
@@ -127,7 +126,10 @@ void AVASourceRelative::UpdatePlayback()
 	Playback.SetPitchMultiplier(PitchMultiplier);
 
 	// Found every tick, as the VAWorld may begin play after this actor
+	// TODO - is this slow? Cache once found?
 	AVAWorld* audioWorld = AVAWorld::Find(this);
+
+	// Silence dry path if reverbOnly is enabled
 	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(audioWorld, bReverbOnly));
 
 	ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener);
