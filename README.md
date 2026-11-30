@@ -132,7 +132,7 @@ export CCC_OVERRIDE_OPTIONS="# +-Wno-error +-Wno-deprecated-builtins +-fno-acces
 ### Quick start
 
 1. Place one **VAWorld** in the level. Its location is the minimum corner of the raytraced box and `BoundsSize` is the box's size, so move and size it to cover the playable area.
-2. For reverb to work, add at least one submix to `VAWorld.GroupedEAXSubmixes` (I recommend at least three)
+2. For reverb to work, add at least one submix to `VAWorld.GroupedSubmixes` (I recommend at least three)
 3. Give the geometry that should affect raytracing (walls, floors, props) a material. Add their render materials or physical materials to the `VAWorld`'s `RenderMaterialMap` or `PhysicalMaterialMap` (e.g. `M_Brick` to Brick, `PM_Dirt` to Dirt), or give the mesh a [VAMeshMaterial](#static-mesh-materials). Geometry without a material is ignored, see [Geometry and materials](#geometry-and-materials).
 4. Place one **VAListener**. By default it follows the player's camera (`bAutoFollowCamera`). For muffling to work, enable its occlusion and permeation rays (e.g. `OcclusionRayCount=1024`, `OcclusionBounceCount=8`, `PermeationRayCount=128`, `PermeationBounceCount=2`)
 5. Place a **VASource** for each sound, set its `SourceSound` and `bAutoPlay`, and give it reverb rays (e.g. `ReverbRayCount=64`, `ReverbBounceCount=64`) so it has reverb.

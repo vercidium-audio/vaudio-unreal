@@ -857,12 +857,12 @@ void AVAWorld::InitializeVAWorld()
 	UpdateVAWorld();
 
 	// Create presets for each submix
-	int32 GroupedEAXCount = GroupedEAXSubmixes.Num();
+	int32 GroupedEAXCount = GroupedSubmixes.Num();
 	vaWorldSetMaximumGroupedEAXCount(World, GroupedEAXCount);
 
 	for (int32 i = 0; i < GroupedEAXCount; i++)
 	{
-		USoundSubmix* Sub = GroupedEAXSubmixes[i];
+		USoundSubmix* Sub = GroupedSubmixes[i];
 		// Silent until its first grouped EAX
 		USubmixEffectReverbPreset* Preset = VACreateSilentReverbPreset(this);
 		UVASubmixEffectDirectionalPanPreset* PanPreset = NewObject<UVASubmixEffectDirectionalPanPreset>(this);
@@ -873,7 +873,7 @@ void AVAWorld::InitializeVAWorld()
 			VAAddSubmixEffect(this, Sub, PanPreset);
 		}
 		else
-			VA_WARN_NAMED(TEXT("Has a null grouped EAX submix at index %d. Please assign a submix"), i);
+			VA_WARN_NAMED(TEXT("Has a null grouped submix at index %d. Please assign a submix"), i);
 
 		GroupedEAXPresets.Add(Preset);
 		GroupedEAXPanPresets.Add(PanPreset);
@@ -979,7 +979,7 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	for (int32 i = 0; i < GroupedEAXPresets.Num(); i++)
 	{
-		USoundSubmix* Sub = GroupedEAXSubmixes.IsValidIndex(i) ? GroupedEAXSubmixes[i] : nullptr;
+		USoundSubmix* Sub = GroupedSubmixes.IsValidIndex(i) ? GroupedSubmixes[i] : nullptr;
 
 		if (!Sub)
 			continue;
@@ -1215,9 +1215,9 @@ void AVAWorld::ShowDebugMessages()
 		}
 	}
 
-	if (GroupedEAXSubmixes.Num() == 0)
+	if (GroupedSubmixes.Num() == 0)
 	{
-		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedEAX), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped EAX Submixes. Ensure at least one is added"), *VAActorName(this)));
+		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedEAX), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped Submixes. Ensure at least one is added"), *VAActorName(this)));
 	}
 
 	if (!GetMainListener())
@@ -1231,9 +1231,9 @@ void AVAWorld::ShowDebugMessages()
 	}
 }
 
-USoundSubmix* AVAWorld::GetGroupedEAXSubmix(int32 Index) const
+USoundSubmix* AVAWorld::GetGroupedSubmix(int32 Index) const
 {
-	return GroupedEAXSubmixes.IsValidIndex(Index) ? GroupedEAXSubmixes[Index] : nullptr;
+	return GroupedSubmixes.IsValidIndex(Index) ? GroupedSubmixes[Index] : nullptr;
 }
 
 USubmixEffectReverbPreset* AVAWorld::GetGroupedEAXPreset(int32 Index) const
@@ -1591,7 +1591,7 @@ bool AVAWorld::SyncMaterials()
 		if (const UVADefaultMaterial* defaultMaterial = Cast<UVADefaultMaterial>(material))
 			defaultMaterial->RestoreWorldDefaults(this);
 		else
-			VA_ERROR_NAMED(TEXT("Custom material '%s' was removed from Materials during play. Custom materials can't be removed at runtime - primitives using it keep its last values until the level is reloaded"), *material->GetMaterialName());
+			VA_ERROR_NAMED(TEXT("Custom material '%s' was removed from Materials during play. Custom materials can't be removed at runtime - primitives using it keep its last values until the level is reloaded"), *material->GetName());
 	}
 
 	TArray<UVAMaterialBase*> applied;
@@ -1620,7 +1620,7 @@ bool AVAWorld::SyncMaterials()
 
 			if (result != VA_SUCCESS)
 			{
-				VA_ERROR_NAMED_RESULT(result, TEXT("Failed to create custom material '%s'."), *customMaterial->GetMaterialName());
+				VA_ERROR_NAMED_RESULT(result, TEXT("Failed to create custom material '%s'."), *customMaterial->GetName());
 				continue;
 			}
 

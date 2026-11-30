@@ -47,6 +47,15 @@ public:
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
+
+	// UShapeComponent ignores editor focus, so pressing F would only frame the sprite at the min corner
+#if 0 // VA_UE4
+#if WITH_EDITOR
+	virtual bool IgnoreBoundsForEditorFocus() const override { return false; }
+#endif
+#else // VA_UE4
+	virtual bool GetIgnoreBoundsForEditorFocus() const override { return false; }
+#endif // VA_UE4
 };
 
 enum class EVAPrimitiveKind : uint8
@@ -424,7 +433,7 @@ public:
 
 	// One submix per grouped EAX. The SDK assigns each source emitter a grouped EAX index, which selects the submix its audio is sent to. Must have at least 2 entries. Each submix's reverb is silent until its first grouped EAX, rather than the engine's default reverb.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
-	TArray<USoundSubmix*> GroupedEAXSubmixes;
+	TArray<USoundSubmix*> GroupedSubmixes;
 
 	// --- Emitters ---
 
@@ -691,13 +700,13 @@ public:
 	void UpdateVAWorld();
 
 	VAWorld* GetVAWorld() const { return World; }
-	USoundSubmix* GetGroupedEAXSubmix(int32 Index) const;
+	USoundSubmix* GetGroupedSubmix(int32 Index) const;
 	USubmixEffectReverbPreset* GetGroupedEAXPreset(int32 Index) const;
 
 	// The pan last pushed to this grouped EAX's submix, from -1 (left) to 1 (right) relative to the player's audio listener
 	float GetGroupedEAXPan(int32 Index) const;
 	int32 GetGroupedEAXPresetCount() const { return GroupedEAXPresets.Num(); }
-	int32 GetMaximumGroupedEAXCount() const { return GroupedEAXSubmixes.Num(); }
+	int32 GetMaximumGroupedEAXCount() const { return GroupedSubmixes.Num(); }
 	// Adds a non-listener emitter to the vaWorld. It automatically becomes a target of the current listener, whichever of the two begins play first. Returns false (and logs why) if the SDK rejected it
 	bool RegisterEmitter(AVAEmitter* emitter);
 	void UnregisterEmitter(AVAEmitter* emitter);

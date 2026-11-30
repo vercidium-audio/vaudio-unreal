@@ -231,7 +231,7 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 			return false;
 
 		// Null if the user assigned a null submix to World.groupedEAX[]. A warning is already logged in VAWorld.cpp
-		outSubmix = world->GetGroupedEAXSubmix(groupedEAXIndex);
+		outSubmix = world->GetGroupedSubmix(groupedEAXIndex);
 		outSendLevel = *relativeGain;
 		return true;
 	}

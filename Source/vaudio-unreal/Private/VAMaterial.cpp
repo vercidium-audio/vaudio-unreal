@@ -103,7 +103,7 @@ void UVAMaterialBase::ApplyToWorld(AVAWorld* Owner) const
 	if (!GetMaterialID(Owner, MaterialId))
 		return;
 
-	SetWorldMaterial(World, MaterialId, GetMaterialName(), AbsorptionLF, AbsorptionHF, Scattering, TransmissionLF, TransmissionHF, FlatTransmissionLF, FlatTransmissionHF, FColorToVA(Color));
+	SetWorldMaterial(World, MaterialId, GetName(), AbsorptionLF, AbsorptionHF, Scattering, TransmissionLF, TransmissionHF, FlatTransmissionLF, FlatTransmissionHF, FColorToVA(Color));
 }
 
 #if WITH_EDITOR
@@ -147,7 +147,7 @@ void UVADefaultMaterial::RestoreWorldDefaults(AVAWorld* Owner) const
 	int32 MaterialId = (int32)EVAMaterialToVA(MaterialType);
 	const FVAMaterialDefaults& Defaults = GetMaterialDefaults(MaterialId);
 
-	SetWorldMaterial(World, MaterialId, GetMaterialName(), Defaults.AbsorptionLF, Defaults.AbsorptionHF, Defaults.Scattering, Defaults.TransmissionLF, Defaults.TransmissionHF, Defaults.FlatTransmissionLF, Defaults.FlatTransmissionHF, Defaults.Color);
+	SetWorldMaterial(World, MaterialId, GetName(), Defaults.AbsorptionLF, Defaults.AbsorptionHF, Defaults.Scattering, Defaults.TransmissionLF, Defaults.TransmissionHF, Defaults.FlatTransmissionLF, Defaults.FlatTransmissionHF, Defaults.Color);
 }
 
 #if WITH_EDITOR
@@ -167,7 +167,7 @@ bool UVACustomMaterial::GetMaterialID(const AVAWorld* Owner, int32& OutMaterialI
 
 	if (OutMaterialId == 0)
 	{
-		VA_ERROR(TEXT("Custom material '%s' has no ID in this VAWorld. Add it to the VAWorld's Materials array."), *GetMaterialName());
+		VA_ERROR(TEXT("Custom material '%s' has no ID in this VAWorld. Add it to the VAWorld's Materials array."), *GetName());
 		return false;
 	}
 

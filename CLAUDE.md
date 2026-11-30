@@ -19,7 +19,7 @@ The Godot plugins are the reference implementation. `vaudio-godot-native-openal-
 
 # Classes
 
-Reflected names are exactly the Godot node names. There is no backward compatibility with the pre-1.11 `AVAudio*` names, and no CoreRedirects should be added.
+Reflected names are exactly the Godot node names. There is no backward compatibility with the pre-1.11 `AVAudio*` names, and no CoreRedirects should be added for them. Renamed properties since then get a `[CoreRedirects]` entry in `Config/Defaultvaudio-unreal.ini` (e.g. `GroupedEAXSubmixes` -> `GroupedSubmixes` in 1.12.0), so levels saved with older versions keep their values.
 
 | Class | Godot equivalent | What it is |
 |---|---|---|
@@ -116,7 +116,7 @@ Reverb sends always go through `VASetReverbSend` (pre distance attenuation), nev
 
 Don't "fix" these:
 - Unreal's audio mixer instead of OpenAL Soft, so no `ALManager`, distance model, master volume or EFX. Distance falloff comes from `USoundAttenuation`, and Sound Cues cover Godot's `streams`, `pitch_randomness`, `volume_randomness_db` and `playback_no_repeat`
-- Grouped EAX reverbs map to `GroupedEAXSubmixes`. `FSubmixEffectReverbSettings` has no echo, modulation, LF decay ratio or reference frequency, so those are dropped, and reverb can only be panned left/right
+- Grouped EAX reverbs map to `GroupedSubmixes`. `FSubmixEffectReverbSettings` has no echo, modulation, LF decay ratio or reference frequency, so those are dropped, and reverb can only be panned left/right
 - Reverb sends are pre distance attenuation, clamped to [0, 1] by the engine
 - Sounds must use the "Play When Silent" virtualization mode, or a fully muffled sound stops
 - `BakeGeometry` and the bake commandlet exist because cooked builds drop CPU mesh data. `FVABakedMesh` is keyed by soft mesh path + `MeshLOD` and stores a material slot per triangle, and `AddStaticMeshPrimitives` falls back to `FindBakedMesh` when there's no live render data. Don't set `bAllowCPUAccess` on meshes at runtime instead, it doesn't survive cooking and dirties users' assets

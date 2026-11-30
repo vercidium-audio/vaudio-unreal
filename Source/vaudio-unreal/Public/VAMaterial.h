@@ -51,9 +51,6 @@ public:
 	// The SDK material ID this asset applies to in Owner. Custom materials only have one once Owner has applied them. Returns false (and logs why) otherwise
 	virtual bool GetMaterialID(const AVAWorld* Owner, int32& OutMaterialId) const PURE_VIRTUAL(UVAMaterialBase::GetMaterialID, return false;);
 
-	// The name used in log messages
-	virtual FString GetMaterialName() const { return GetName(); }
-
 	// Pushes every property to Owner's SDK world
 	void ApplyToWorld(AVAWorld* Owner) const;
 
@@ -102,10 +99,5 @@ class VAUDIOUNREAL_API UVACustomMaterial : public UVAMaterialBase
 	GENERATED_BODY()
 
 public:
-	// Shown in log messages. Empty uses the asset name
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Material")
-	FString MaterialName;
-
 	virtual bool GetMaterialID(const AVAWorld* Owner, int32& OutMaterialId) const override;
-	virtual FString GetMaterialName() const override { return MaterialName.IsEmpty() ? GetName() : MaterialName; }
 };
