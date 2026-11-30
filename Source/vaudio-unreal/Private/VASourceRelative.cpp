@@ -125,8 +125,7 @@ void AVASourceRelative::UpdatePlayback()
 	Playback.SetVolumeMultiplier(VolumeMultiplier);
 	Playback.SetPitchMultiplier(PitchMultiplier);
 
-	// Found every tick, as the VAWorld may begin play after this actor
-	// TODO - is this slow? Cache once found?
+	// Found every tick, as the VAWorld may begin play after this actor. It's only a subsystem lookup, and a cached pointer could outlive its VAWorld
 	AVAWorld* audioWorld = AVAWorld::Find(this);
 
 	// Silence dry path if reverbOnly is enabled
