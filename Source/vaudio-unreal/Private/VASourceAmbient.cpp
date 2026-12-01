@@ -1,4 +1,4 @@
-// Human-reviewed
+// AI-created
 
 #include "VASourceAmbient.h"
 #include "VASourceRelative.h"
@@ -15,6 +15,25 @@
 
 extern "C" {
 #include "vaudio.h"
+}
+
+// Returns false while the listener's ambient rays haven't been raytraced yet. A listener without ambient rays has no ambient filter, so the sound plays unmuffled
+static bool GetAmbientGains(VAEmitter* vaListener, float& gainLF, float& gainHF)
+{
+	gainLF = 1.0f;
+	gainHF = 1.0f;
+
+	if (!vaEmitterGetAmbientOcclusionEnabled(vaListener) && !vaEmitterGetAmbientPermeationEnabled(vaListener))
+		return true;
+
+	VALowPassFilter* ambientFilter = vaEmitterGetAmbientFilter(vaListener);
+
+	if (!ambientFilter)
+		return false;
+
+	gainLF = ambientFilter->gainLF;
+	gainHF = ambientFilter->gainHF;
+	return true;
 }
 
 AVASourceAmbient::AVASourceAmbient()
@@ -82,22 +101,22 @@ void AVASourceAmbient::Tick(float DeltaTime)
 			VA_WARN_NAMED(TEXT("Will not be muffled as the listener does not cast ambient occlusion or ambient permeation rays"));
 	}
 
-	VALowPassFilter* AmbientFilter = vaEmitterGetAmbientFilter(vaListener);
+	float gainLF, gainHF;
 
 	// Raytracing has not completed yet - don't play the sound
-	if (!AmbientFilter)
+	if (!GetAmbientGains(vaListener, gainLF, gainHF))
 		return;
 
-	Playback.SetFilter(AmbientFilter->gainLF, AmbientFilter->gainHF);
+	Playback.SetFilter(gainLF, gainHF);
 
 	// Set after the filter, as the send level is compensated by gainLF. Sending gainLF muffles the send's volume like the dry path
 	switch (ReverbSend)
 	{
 		case EVAAmbientReverbSend::ListenerReverbSubmix:
-			AVASourceRelative::ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener, AmbientFilter->gainLF);
+			AVASourceRelative::ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener, gainLF);
 			break;
 		case EVAAmbientReverbSend::Custom:
-			Playback.SetReverbSend(CustomReverbSubmix, CustomReverbSubmix ? AmbientFilter->gainLF : 0.0f);
+			Playback.SetReverbSend(CustomReverbSubmix, CustomReverbSubmix ? gainLF : 0.0f);
 			break;
 		default:
 			Playback.SetReverbSend(nullptr, 0.0f);
@@ -114,7 +133,9 @@ bool AVASourceAmbient::IsReadyToPlay() const
 	AVAListener* listener = audioWorld ? audioWorld->GetMainListener() : nullptr;
 	VAEmitter* vaListener = listener ? listener->GetVAEmitter() : nullptr;
 
-	if (!vaListener || !vaEmitterGetAmbientFilter(vaListener))
+	float gainLF, gainHF;
+
+	if (!vaListener || !GetAmbientGains(vaListener, gainLF, gainHF))
 		return false;
 
 	// Waits for the listener's reverb, so the sound never plays through the submix's default reverb

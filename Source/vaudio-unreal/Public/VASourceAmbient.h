@@ -1,4 +1,4 @@
-// Human-created
+// AI-created
 
 #pragma once
 
@@ -56,7 +56,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "ReverbSend == EVAAmbientReverbSend::Custom", EditConditionHides))
 	USoundSubmix* CustomReverbSubmix = nullptr;
 
-	// True when the listener has cast its ambient and reverb rays
+	// True when the listener has cast its ambient and reverb rays. A listener without ambient rays doesn't wait for them, and the sound plays unmuffled
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	bool IsReadyToPlay() const;
 
