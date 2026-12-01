@@ -520,6 +520,10 @@ void AVAEmitter::GetReverbResult(bool& bSuccess, FVAEAXReverbResult& Result) con
 	Result.LFReference = EAX->lfReference;
 	Result.RoomRolloffFactor = EAX->roomRolloffFactor;
 	Result.bDecayHFLimit = EAX->decayHFLimit != 0;
+	Result.HighCut = EAX->highCut;
+	Result.LowShelfGain = EAX->lowShelfGain;
+	Result.WetLevel = EAX->wetLevel;
+	Result.EarlyLateMix = EAX->earlyLateMix;
 }
 
 void AVAEmitter::GetAmbientFilterResult(bool& bSuccess, float& GainLF, float& GainHF) const

@@ -2,7 +2,8 @@
 
 #include "VAReverbConversion.h"
 
-// UE's plate reverb (FSubmixEffectReverb + FLateReflectionsFast) doesn't treat DecayTime as an RT60, so the EAX fields can't be passed through as-is. Its Density and Diffusion drive the plate's allpass diffusers, and vaudio's low values (e.g. 0.03-0.3 for concrete) turn the tail into discrete repeats ~100 ms apart, so both are held at PlateDiffusion. DecayTime is then picked from a measured table so the plate's RT60 matches vaudio's, and DecayHFRatio from the HF decay ratio. The reverb_tail_rt60 automation test checks this
+// UE's plate reverb (FSubmixEffectReverb + FLateReflectionsFast) doesn't treat DecayTime as an RT60, so the EAX fields can't be passed through as-is.
+// Its Density and Diffusion drive the plate's allpass diffusers, and vaudio's low values (e.g. 0.03-0.3 for concrete) turn the tail into discrete repeats ~100 ms apart, so both are held at PlateDiffusion. DecayTime is then picked from a measured table so the plate's RT60 matches vaudio's, and DecayHFRatio from the HF decay ratio. The reverb_tail_rt60 automation test checks this
 
 // Mean length of the left (908 + 4217 + 2656 + 3136) and right (672 + 4453 + 1800 + 3720) plate loops, in samples at the plates' 29761 Hz reference rate
 static constexpr float PlatePassSeconds = 10781.0f / 29761.0f;
@@ -84,7 +85,8 @@ FSubmixEffectReverbSettings VAEAXReverbToSubmixSettings(const VAEAXReverb* EAX)
 	settings.AirAbsorptionGainHF = FMath::Clamp(EAX->airAbsorptionGainHF, 0.0f,   1.0f);
 
 	settings.WetLevel            = FMath::Clamp(EAX->gainLF, 0.0f, 1.0f);
-	settings.GainHF              = EAX->gainLF > 0.0f ? FMath::Clamp(EAX->gainHF / EAX->gainLF, 0.0f, 1.0f) : 0.0f;
+	// gainHF / gainLF is the HF/LF energy ratio, but GainHF is an amplitude gain, so take its square root
+	settings.GainHF              = EAX->gainLF > 0.0f ? FMath::Clamp(FMath::Sqrt(EAX->gainHF / EAX->gainLF), 0.0f, 1.0f) : 0.0f;
 	settings.DryLevel            = 0.0f;
 
 	return settings;

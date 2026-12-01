@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #include "VASubmixSend.h"
 #include "ActiveSound.h"
@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "VAEngineCompat.h"
 
+// Runs some code on the audio thread against the sound that's currently playing for this component
 static void VASendToActiveSounds(FAudioDevice* AudioDevice, uint64 AudioComponentID, TFunction<void(FActiveSound&)> Command)
 {
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
@@ -26,7 +27,7 @@ static void VASendToActiveSounds(FAudioDevice* AudioDevice, uint64 AudioComponen
 
 void VASetReverbSend(UAudioComponent* Component, USoundSubmix* Submix, float SendLevel)
 {
-	// Sound not played yet - still waiting for raytracing
+	// Sound not played yet - still waiting for raytracing to complete
 	if (!Component)
 		return;
 
@@ -51,7 +52,7 @@ void VASetDryOutputEnabled(UAudioComponent* Component, bool bEnabled)
 {
 	FAudioDevice* AudioDevice = Component->GetAudioDevice();
 
-	// No active audio device (e.g. audio disabled, or the component's sound already stopped)
+	// Audio is turned off, or the sound has already stopped
 	if (!AudioDevice)
 		return;
 
@@ -62,7 +63,7 @@ void VASetDryOutputEnabled(UAudioComponent* Component, bool bEnabled)
 	});
 }
 
-// Waits for every command already sent to the audio thread, e.g. a submix registration
+// Wait for the audio thread to catch up on everything we've asked it to do
 static void VAFlushAudioCommands()
 {
 	FAudioCommandFence Fence;
@@ -75,12 +76,12 @@ void VAAddSubmixEffect(const UObject* WorldContext, USoundSubmix* Submix, USound
 	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 	Audio::FMixerDevice* MixerDevice = World ? static_cast<Audio::FMixerDevice*>(World->GetAudioDeviceRaw()) : nullptr;
 
-	// Registering a submix that's already registered re-initialises it, which clears effects added at runtime. A loaded submix queues its own registration, so let that run before checking
+	// Unreal might still be setting this submix up in the background, so let it finish first
 	if (MixerDevice && Submix)
 	{
 		VAFlushAudioCommands();
 
-		// AddSubmixEffect looks the submix up straight away, so wait for the registration
+		// Only set it up ourselves if Unreal hasn't, because doing it twice wipes any effects already on it
 		if (!MixerDevice->GetSubmixInstance(Submix).IsValid())
 		{
 			MixerDevice->RegisterSoundSubmix(Submix, true);
@@ -88,5 +89,6 @@ void VAAddSubmixEffect(const UObject* WorldContext, USoundSubmix* Submix, USound
 		}
 	}
 
+	// Submix is ready, now add the effect
 	UAudioMixerBlueprintLibrary::AddSubmixEffect(WorldContext, Submix, Preset);
 }

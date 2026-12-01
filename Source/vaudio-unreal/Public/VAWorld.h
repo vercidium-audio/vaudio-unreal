@@ -1,4 +1,4 @@
-// AI-created
+// Human-reviewed
 
 #pragma once
 
@@ -329,15 +329,15 @@ public:
 
 	// --- World bounds ---
 
-	// Size of the raytraced box. The actor's location is the box's minimum corner, like Godot's VAWorld, and its rotation and scale are ignored
+	// The size of the world.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0001"))
 	FVector BoundsSize = FVector(30000.f, 30000.f, 30000.f);
 
-	// What the bounds follow during play. With Listener, set BoundsSize to cover the area that's loaded around the player, e.g. twice the World Partition loading range, and the actor's location only places the box in the editor and until a listener begins play
+	// Whether to remain static or follow the listener.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
 	EVABoundsFollow BoundsFollow = EVABoundsFollow::None;
 
-	// How far the actor (or the current listener, with BoundsFollow Listener) must move during play, in world units, before the bounds follow it. Every move of the bounds re-checks all raytraced trails, so moving bounds should update in steps. With BoundsFollow Listener, BoundsSize is clamped to at least twice this on every axis, so the listener can't walk out of the bounds before they recentre. The default is 100 m at the default MetersPerUnit. 0 follows every move
+	// How far the listener must move before the bounds update/
 #if 0 // VA_UE4
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0"))
 	float BoundsUpdateDistance = 10000.0f;
@@ -346,45 +346,48 @@ public:
 	double BoundsUpdateDistance = 10000.0;
 #endif // VA_UE4
 
-	// The bounds' minimum corner: the position last pushed to the SDK during play, otherwise the actor's location
+	// TODO - why not always use GetActorLocation()? Both should be in sync
+	// The position last pushed to the SDK during play, or the actor's location.
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	FVector GetBoundsPosition() const { return World ? BoundsPosition : GetActorLocation(); }
 
-	// Whether Position is inside the bounds, edges included like the SDK's own test
+	// Whether a Position is inside or on the edge of the world bounds.
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	bool IsWithinBounds(const FVector& Position) const;
 
-	// Whether an emitter at position isn't raytraced, as it's outside the bounds and unclamped. It has no reverb there, and plays clear (or is silenced, see IsSilencedByBounds)
+	// Whether a position is outside the world bounds, factoring in position clamping.
 	bool IsOutsideBounds(const FVector& position, bool bClampPosition) const;
 
-	// Whether a raytraced sound at position is silenced by the bounds: it's outside them, unclamped, and bEmittersOutsideTheWorldAreMuffled is on. Such a sound isn't started, and stops when it leaves
+	// Whether a position is silenced by the world bounds, factoring in position clamping and bEmittersOutsideTheWorldAreMuffled.
 	bool IsSilencedByBounds(const FVector& position, bool bClampPosition) const;
 
-	// Changes BoundsSize during play
+	// Set the size of the world bounds.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetBoundsSize(const FVector& size);
 
-	// Changes BoundsFollow during play, moving the bounds straight away
+	// Set the BoundsFollow property.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetBoundsFollow(EVABoundsFollow follow);
 
-	// Changes BoundsUpdateDistance during play, growing BoundsSize if it's now under twice this with BoundsFollow Listener
+	// Set how far the listener must move before the bounds follows. Increases BoundsSize if it's less than twice the new distance.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetBoundsUpdateDistance(float distance);
 
-	// With BoundsFollow Listener, the listener can move just under BoundsUpdateDistance along one axis before the bounds recentre, so each half of the box must be at least that wide
+	// If following the listener, ensure BoundsSize is large enough to accommodate BoundsUpdateDistance.
 	FVector ClampBoundsSize(const FVector& size) const;
 
+	// World bounds gizmo in the editor.
 	UPROPERTY(VisibleInstanceOnly, Category = "Vercidium Audio|World", meta = (AllowPrivateAccess = "true"))
 	UVAWorldBoundsComponent* WorldBounds;
 
-	// Colour of the bounds box drawn in the editor
+	// The colour of the world in the editor.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vercidium Audio|World")
 	FColor BoundsColor = FColor(223, 149, 157, 255);
 
-	// Name displayed in the debug window and log messages. Uses the actor's name when empty.
+	// The name displayed in the debug window and log messages. Uses the actor's name when empty.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
 	FString WorldName;
+
 
 	// --- Physics ---
 
@@ -394,7 +397,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0001", Delta = "1.0"))
 	float SpeedOfSound = 343.0f;
 
-	// Epsilon value used for ray offsets, world bounds clamping and line-of-sight tests.
 #if 0 // VA_UE4
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
 	float Epsilon = 0.01f;
@@ -403,9 +405,10 @@ public:
 	double Epsilon = 0.01;
 #endif // VA_UE4
 
+
 	// --- Air Absorption ---
 
-	// Relative humidity as a percentage.
+	// Humidity as a percentage.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0", ClampMax = "1.0", Delta = "0.01"))
 	float Humidity = 0.1f;
 
@@ -417,7 +420,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0", Delta = "10.0"))
 	float Pressure = 101325.0f;
 
-	// Whether air absorption is applied at all. When false, Humidity/Temperature/Pressure below are ignored.
+	// Whether air absorption is enabled.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption")
 	bool bAirAbsorptionEnabled = true;
 
@@ -431,31 +434,33 @@ public:
 
 	// --- Reverb ---
 
-	// One submix per grouped EAX. The SDK assigns each source emitter a grouped EAX index, which selects the submix its audio is sent to. Must have at least 2 entries. Each submix's reverb is silent until its first grouped EAX, rather than the engine's default reverb.
+	// One submix per grouped EAX. Must have at least 2 entries.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	TArray<USoundSubmix*> GroupedSubmixes;
 
 	// --- Emitters ---
 
-	// Whether emitters outside the world have 0 occlusion/permeation energy (true) or maximum energy (false). While true, raytraced sounds outside the bounds (unless bClampPosition is on) are also stopped, see IsSilencedByBounds. While false they play clear with no reverb until they're back inside
+	// Whether emitters outside the world should be completely muffled.
+	// If true, sounds are stopped when they are outside the world bounds (unless bClampPosition is on)
+	// If false, they play with no reverb.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Emitters")
 	bool bEmittersOutsideTheWorldAreMuffled = true;
 
-	// Whether occlusion rays should be affected by the world bounds material.
+	// Whether occlusion rays should lose energy when bouncing off the world bounds.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Emitters")
 	bool bOcclusionRaysLoseEnergyFromWorldBounds = false;
 
 	// --- Threading ---
 
-	// Number of work items to split trails across for load balancing.
+	// The number of work items to split raytracing across for load balancing.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Threading", meta = (ClampMin = "1"))
 	int32 WorkItemCount = 128;
 
-	// Maximum number of background threads used for raytracing. 0 uses one less than the number of logical cores
+	// The maximum number of background threads used for raytracing. Defaults to 0, which evaluates to the number of logical cores minus 1.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Threading", meta = (ClampMin = "0", UIMax = "32"))
 	int32 MaximumConcurrencyLevel = 0;
 
-	// When true, stops submitting work to background threads. Safe to destroy the world once threads have drained.
+	// When true, stops submitting work to background threads.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Threading")
 	bool bPendingShutdown = false;
 
@@ -465,89 +470,92 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug")
 	bool bRenderingEnabled = true;
 
-	// Free-fly speed of the debug window's camera
+	// The speed of the debug window's camera.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug", meta = (ClampMin = "0.01", ClampMax="1000"))
 	float CameraSpeed = 10;
 
-	// Multiplier for the size of visualisation rays in the debug window
+	// The size of visualisation dots in the debug window.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug", meta = (ClampMin = "0", UIMax = "10"))
 	float VisualisationScale = 1;
 
-	// While simulating or ejected from PIE, the debug window's camera follows the level editor viewport instead of the current listener
+	// Whether to sync the debug window's camera to the unreal viewport.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug")
 	bool bSyncViewport = true;
 
-	// Shows emitter, grouped EAX and timing status lines on screen every tick
+	// Whether to display on-screen debug messages.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug")
 	bool bShowDebugMessages = true;
 
 	// --- Mode ---
 
-	// Silences the direct audio of every source and one-shot but keeps their reverb submix sends active, for auditioning the acoustic response of a space in isolation. Each source also has its own bReverbOnly
+	// Silences the dry path of every sound, so only reverb is audible.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
 	bool bReverbOnly = false;
 
-	// Finished PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech audio components are kept for reuse, up to this many. Any beyond it are destroyed
+	// How many audio components are recycled for PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0"))
 	int32 MaxPooledAudioComponents = 64;
 
 	// --- Debug ---
 
-	// Exports to vaudio_export.va in the project directory
+	// TODO - combine two together? Does C++ have default param values, like `const FString& Path = "vaudio_export.va"`?
+	// Exports the world, primitives, emitters and settings to a vaudio_export.va file in the project directory
 	UFUNCTION(CallInEditor, Category = "Vercidium Audio", meta = (DisplayName = "Export World"))
 	void ExportWorld();
 
-	// Writes the world's settings, materials, primitives and emitters to a file (dev SDK build only). A relative path is relative to the project directory
+	// Exports the world, primitives, emitters and settings to a vaudio_export.va file in the project directory
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
-	bool ExportToFile(const FString& Path);
+	bool ExportWorldToPath(const FString& Path);
 
 	// --- Stats ---
 
 #if 0 // VA_UE4
-	// Average milliseconds vaWorldUpdate spends on the game thread
+	// Average milliseconds spent by the SDK on the main thread
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetMainThreadTime() const;
 
-	// Average milliseconds spent in the preparation thread
+	// Average milliseconds spent by the SDK on the preparation thread
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetPreparationTime() const;
 
-	// Average milliseconds spent in the raytracing threads
+	// Average milliseconds spent by the SDK on the raytracing threads
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetRaytracingTime() const;
 
-	// Average milliseconds spent in the analysis thread
+	// Average milliseconds spent by the SDK on the analysis thread
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetAnalysisTime() const;
 #else // VA_UE4
-	// Average milliseconds vaWorldUpdate spends on the game thread
+	// Average milliseconds spent by the SDK on the main thread
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	double GetMainThreadTime() const;
 
-	// Average milliseconds spent in the preparation thread
+	// Average milliseconds spent by the SDK on the preparation thread
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	double GetPreparationTime() const;
 
-	// Average milliseconds spent in the raytracing threads
+	// Average milliseconds spent by the SDK on the raytracing threads
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	double GetRaytracingTime() const;
 
-	// Average milliseconds spent in the analysis thread
+	// Average milliseconds spent by the SDK on the analysis thread
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	double GetAnalysisTime() const;
 #endif // VA_UE4
 
-	// Number of grouped EAX reverbs the SDK produced in the last raytracing pass
+	// The number of grouped EAX produced by the SDK last frame
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	int32 GetGroupedEAXCount() const;
 
-	// The grouped EAX reverb's values, or 0 if Index is out of range
+	// Get the low-frequency gain for a specific EAX preset. Returns 0 if the index is out of range
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetGroupedEAXGainLF(int32 Index) const;
 
+	// Get the high-frequency gain for a specific EAX preset. Returns 0 if the index is out of range
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetGroupedEAXGainHF(int32 Index) const;
 
+	// Get the decay time for a specific EAX preset. Returns 0 if the index is out of range
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
 	float GetGroupedEAXDecayTime(int32 Index) const;
 
@@ -557,21 +565,25 @@ public:
 	UFUNCTION(CallInEditor, Category = "Vercidium Audio", meta = (DisplayName = "Bake Geometry For Shipping"))
 	void BakeGeometry();
 
-	// Moves and resizes the bounds to fit every static mesh, shape and landscape in the loaded, visible levels, whether it's raytraced or not, skipping components with collision disabled (e.g. sky sphere meshes) and actors that aren't level bounds relevant (lights, reflection captures, or anything with Relevant for Level Bounds unticked), then shrinks each axis by 1m (if possible), so rays can't travel around the outside of the level (e.g. under a landscape). The editor module runs it when a VAWorld with default bounds is added to an editor level. Unloaded World Partition cells aren't included
+	// True if BakeGeometry would now produce something different: a mesh was added, removed, swapped or edited, or its VAMeshMaterial changed.
+	// Always false if nothing is baked. Only looks at loaded actors, so it's checked when the level is saved or cooked without loading World Partition cells.
+	bool IsBakedGeometryStale(FString* OutReason = nullptr) const;
+
+	// Move and resize the bounds to fit every static mesh, shape and landscape in the loaded, visible levels.
+	// Skips components with collision disabled and unloaded World Partition cells.
+	// Then insets each axis by 1m (if possible), so rays can't travel around and under landscapes.
 	UFUNCTION(CallInEditor, Category = "Vercidium Audio", meta = (DisplayName = "Fit Bounds To Level"))
 	void FitBoundsToLevel();
 
-	// The box FitBoundsToLevel fits, before the inset. Invalid if the level has no geometry
+	// The box that FitBoundsToLevel fits to, before the 1m inset is applied. Invalid if the level has no geometry.
 	FBox GetLevelGeometryBounds() const;
 
-	// How far FitBoundsToLevel moves each side in, for level geometry of this size: 1m on axes at least 3m long, else 0
+	// How far to inset the world bounds. 1m on axes that are at least 3m long, else 0m.
 	FVector GetFitBoundsInset(const FVector& size) const;
-
-	// True if BakeGeometry would now produce something different: a mesh was added, removed, swapped or edited, or its VAMeshMaterial changed. Always false if nothing is baked. Only looks at loaded actors, so it's checked when the level is saved or cooked without loading World Partition cells
-	bool IsBakedGeometryStale(FString* OutReason = nullptr) const;
 #endif
 
-	// One entry per static mesh + LOD whose render triangles are raytraced, shared by every placement. Populated by BakeGeometry and saved with the level, and used when a cooked build has dropped the mesh's CPU render data
+	// One entry per static mesh + LOD whose render triangles are raytraced, shared by every placement.
+	// Populated by BakeGeometry and saved with the level, and used when a cooked build has dropped the mesh's CPU render data
 	UPROPERTY(VisibleAnywhere, Category = "Vercidium Audio", AdvancedDisplay)
 	TArray<FVABakedMesh> BakedMeshes;
 
@@ -579,33 +591,34 @@ public:
 
 	// --- Materials ---
 
-	// Material assets applied to this world on BeginPlay. An asset can be shared by several worlds, as custom material IDs are assigned per world. Use SetMaterials to change this during play from Blueprint
+	// Material assets for this world. Material assets can be shared by multiple worlds.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Materials")
 	TArray<UVAMaterialBase*> Materials;
 
-	// Changes Materials during play. Added materials are applied, removed default materials restore the SDK's built-in values, and every primitive is rebuilt. Custom materials can't be removed at runtime
+	// Override all materials. Removed default materials will revert to their default values. Custom materials can't be removed at runtime.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetMaterials(const TArray<UVAMaterialBase*>& newMaterials);
 
-	// The SDK ID this world assigned to a custom material, or 0 if it hasn't applied it. Before play, a custom material in Materials returns a placeholder ID (1000), so the bake can tell which geometry it matches
+	// Get the SDK ID that was assigned to a custom material. Returns 0 if it hasn't been assigned one yet.
+	// Before play, a custom material has a placeholder ID (1000), so the bake can tell which geometry it matches // TODO - should this say "cant tell", not "can"?
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	int32 GetCustomMaterialId(const UVACustomMaterial* material) const;
 
-	// Whether geometry can use this material asset: it's in Materials, or it's a custom material this world applied before it was removed
+	// Whether the provided material asset is added to this world.
 	bool HasMaterial(const UVAMaterialBase* material) const;
 
-	// Render materials (or their parent materials) that use a specific material. Render materials that aren't listed here, and have no listed parent, are ignored
+	// Mapping from render materials to SDK materials
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Materials")
 	TMap<UMaterialInterface*, FVAMaterialChoice> RenderMaterialMap;
 
-	// Physical materials that use a specific material. Physical materials that aren't listed here are ignored
+	// Mapping from physics materials to SDK materials
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Materials")
 	TMap<UPhysicalMaterial*, FVAMaterialChoice> PhysicalMaterialMap;
 
-	// The material for a render material: its RenderMaterialMap entry, else the nearest parent's. Returns false if it isn't matched
+	// Get the SDK material to use for the provided render material. Returns false if it is not mapped.
 	bool ResolveRenderMaterial(const UMaterialInterface* material, int32& outMaterialID) const;
 
-	// The material for a physical material: its PhysicalMaterialMap entry. The engine's default physical material is never matched. Returns false if it isn't matched
+	// Get the SDK material to use for the provided physics material. Returns false if it is not mapped.
 	bool ResolvePhysicalMaterial(const UPhysicalMaterial* material, int32& outMaterialID) const;
 
 	// Only colliders (shape components and static mesh simple collision) whose collision object type is listed here become raytracing geometry, like Godot's VAWorld.collision_layers. Empty adds every collider
@@ -620,82 +633,97 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Geometry", meta = (ClampMin = "0", ClampMax = "7"))
 	int32 LandscapeLOD = 3;
 
+	// TODO - is CollisionObjectTypes a filter that controls which kind of objects can be added to the raytracing simulation? It's only used in tests
 	// Changes CollisionObjectTypes during play, rebuilding every primitive
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetCollisionObjectTypes(const TArray<TEnumAsByte<ECollisionChannel>>& objectTypes);
 
-	// Changes LandscapeLOD during play, rebuilding every primitive
+	// Set which LOD to use for landscape meshes
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetLandscapeLOD(int32 lod);
 
-	// Rebuilds all of this world's raytracing geometry
+	// Scan all levels and actors and add all geometry with VA materials to the raytracing simulation
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void RebuildPrimitives();
 
+	// Get the number of primitives in the raytracing simulation
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	int32 GetPrimitiveCount() const { return PrimitiveBindings.Num(); }
 
 	const TArray<FVAPrimitiveBinding>& GetPrimitiveBindings() const { return PrimitiveBindings; }
 
-	// Re-adds only the mesh components using this mesh, after its VAMeshMaterial or material slots were added, removed or edited
+	// Re-adds only the mesh components using this mesh. Invoke after changing the mesh's materials
 	void RefreshMeshDefaults(const UStaticMesh* mesh);
 
-	// How many distinct meshes the mesh primitives were built from. Every placement of the same static mesh shares one
+	// Get the number of distinct meshes in the raytracing simulation.
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	int32 GetSharedMeshCount() const { return SharedMeshes.Num(); }
 
-	// The triangles in every shared mesh, each counted once however many primitives use it
+	// Get the number of triangles in every distinct mesh.
 	int32 GetSharedMeshTriangleCount() const;
 
-	// The mesh-space render triangles this component's mesh primitive is built from, with the SDK material of each triangle (its slot's material, else the primitive's). Ignored slots are left out. False if the component's render triangles aren't raytraced or can't be read
+	// TODO - rename to indicate these are render triangles, not collision triangles.
+	// Get the render triangles from a mesh component, as well as the SDK material of each triangle.
+	// Returns false if the component's render triangles can't be read
 	bool GetMeshTriangles(UStaticMeshComponent* meshComponent, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const;
 
-	// What a static mesh component's primitives would be added with. Each material slot is its VAMeshMaterial SlotMaterials entry, else its render material (RenderMaterialMap, then its name), else that render material's physical material (PhysicalMaterialMap, then its name), else the VAMeshMaterial's Material, else ignored. The primitive's material is the VAMeshMaterial's Material. For a mesh without one, it's its simple collision's physical material if the mesh has simple collision and that's matched (BodyInstance override, then the body setup's), else the material most of its slots use. Returns false if nothing would be added, with outInvalid true if that's because a VAMeshMaterial names a material asset missing from Materials (which warns)
+	// Get the material settings for a mesh. Handles all material resolution / cascading
 	bool ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponent, FVAPrimitiveSettings& outSettings, bool* outInvalid = nullptr) const;
 
+	// TODO - SDK heightmaps now use the heightmap data instead of triangulating it. Do we still need this?
 	// The triangles in every landscape component's heightmap, including holes
 	int32 GetHeightmapTriangleCount() const;
 
 	static TArray<TWeakObjectPtr<AVAWorld>> RunningWorlds;
 
-	// The VAWorld in the context object's level, once it has begun play. Every VA actor and component uses this, so none of them need a reference to it
+	// Get the VAWorld in the context object's level, once it has begun play. Every VA actor and component uses this, so none of them need a reference to it
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio", meta = (WorldContext = "WorldContextObject"))
 	static AVAWorld* Find(const UObject* WorldContextObject);
 
-	// Whether a source plays only its reverb: its own bReverbOnly, or this VAWorld's. AudioWorld may be null
+	// Whether a source plays only its reverb: its own bReverbOnly, or this VAWorld's. AudioWorld may be null TODO - why may it be null? We shouldn't be playing any sounds without an AudioWorld
 	static bool IsReverbOnly(const AVAWorld* AudioWorld, bool bSourceReverbOnly) { return bSourceReverbOnly || (AudioWorld && AudioWorld->bReverbOnly); }
 
 	// --- One-shot sounds ---
 
-	// Like UGameplayStatics::PlaySoundAtLocation: no actor is spawned, the VAWorld raytraces the sound from the location and plays it once it has been, then releases it when it finishes, keeping its reverb tail alive if bKeepReverbTailAlive is set. It's dropped with a warning if no VAListener has begun play, rather than waiting for one, or if IsSilencedByBounds says it's outside the bounds, and cut off if the bounds move away from it. Needs a VAWorld that has begun play in the world context object's level. Use SpawnSoundAtLocation to read its results, stop it, or for looping sounds
+	// TODO - warn if they try to play it looping? Since it'll play forever with no way to stop it
+	// Play a sound without spawning an actor.
+	// It's dropped with a warning if no VAListener has begun play, it's silenced by the world bounds, or there's no audio device
+	// Needs a VAWorld that has begun play in the world context object's level.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (WorldContext = "WorldContextObject", AutoCreateRefTerm = "Settings"))
 	static void PlaySoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const FVAOneShotSettings& Settings);
 
-	// Like UGameplayStatics::SpawnSoundAtLocation: spawns a VASource that plays the sound once it has been raytraced, then destroys itself when it finishes, or is stopped by leaving the bounds (a looping one waits outside them and plays again from the start once back inside). It's destroyed without playing if the last listener leaves while it waits. Returns the source, for reading its results or stopping it, or null if the sound or world is missing, no VAListener has begun play, or the sound doesn't loop and IsSilencedByBounds says the location is outside the bounds
+	// Spawns a VASource that plays its sound once it has been raytraced. 
+	// Returns the source, or null if the sound or world is missing, no VAListener has begun play, or the sound doesn't loop and is silenced by the world bounds.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (WorldContext = "WorldContextObject", AutoCreateRefTerm = "Settings"))
 	static AVASource* SpawnSoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const FVAOneShotSettings& Settings);
 
-	// Like UGameplayStatics::SpawnSoundAttached: a VASource attached to the component (and socket) that keeps raytracing as it moves, and destroys itself when the sound finishes. It follows the same bounds and listener rules as SpawnSoundAtLocation. Location is an offset from the socket with KeepRelativeOffset, a world position with KeepWorldPosition, and ignored with the snap options. Returns null if the sound or component is missing, no VAListener has begun play, or the sound doesn't loop and IsSilencedByBounds says its location is outside the bounds
+	// Spawns a VASource attached to a component. It follows the same bounds and listener rules as SpawnSoundAtLocation.
+	// Location is an offset from the socket with KeepRelativeOffset, a world position with KeepWorldPosition, and ignored with the snap options.
+	// Returns null if the sound or component is missing, no VAListener has begun play, or the sound doesn't loop and is silenced by the world bounds.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (AutoCreateRefTerm = "Settings"))
 	static AVASource* SpawnSoundAttached(USoundBase* Sound, USceneComponent* AttachComponent, FName AttachPointName, FVector Location, EAttachLocation::Type LocationType, bool bStopWhenAttachedToDestroyed, const FVAOneShotSettings& Settings);
 
-	// Like UGameplayStatics::PlaySound2D, for the player's own sounds such as footsteps, like a VASourceRelative: plays unmuffled and with the current listener's reverb, once the listener has its first EAX (see AVASourceRelative::IsReadyToPlay), so straight away after that. No actor is spawned, the VAWorld updates the sound until it finishes. It's dropped without playing if the last listener leaves while it waits. Does nothing if the sound or VAWorld is missing, no VAListener has begun play, or there's no audio device. Use a VASourceRelative to stop it or for looping sounds
+	// TODO - warn if they try to play it looping? Since it'll play forever with no way to stop it
+	// Play a listener-relative sound without spawning an actor.
+	// It's dropped without playing if the last listener leaves while it waits, no VAListener has begun play, or there's no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (WorldContext = "WorldContextObject"))
 	static void PlaySoundRelative(const UObject* WorldContextObject, USoundBase* Sound, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f);
 
-	// Like a VASourceLeech: plays the sound at the emitter with its muffling and reverb, instead of casting rays of its own, e.g. an enemy's footsteps and gunshots all reusing the VAEmitter on that enemy. No actor is spawned, the VAWorld updates the sound until it finishes. Plays straight away if the emitter has been raytraced, otherwise as soon as it is, or is dropped without playing if the emitter is destroyed first. AttenuationSettings is used instead of the sound's own when set. If the emitter is destroyed mid-sound, the sound finishes where it was, and it's cut off if the emitter's IsSilencedByBounds becomes true. Does nothing if the sound or emitter is missing, the emitter is a listener, no VAListener has begun play, the emitter's IsSilencedByBounds is true, or there's no audio device. Use a VASourceLeech to stop it or for looping sounds
+	// Play an emitter-relative sound without spawning an actor.
+	// Plays straight away if the emitter is already raytraced, else it plays when raytracing completes.
+	// Does nothing if the sound or emitter is missing, the emitter is a listener, no VAListener has begun play, the emitter is silenced by world bounds, or there's no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr);
 
-	// Sounds started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech that are waiting or playing
+	// Get the number of sounds started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech
 	int32 GetOneShotCount() const { return OneShots.Num(); }
 
 	const TArray<FVAOneShot>& GetOneShots() const { return OneShots; }
 
-	// Idle one-shot audio components waiting to be reused
+	// Get the number of idle one-shot audio components waiting to be reused
 	int32 GetPooledAudioComponentCount() const { return AudioComponentPool.Num(); }
 
-	// Stops and drops every sound started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech, the only way to stop a looping one
+	// Stop and drop every sound started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void StopOneShots();
 
@@ -703,7 +731,7 @@ public:
 
 	void InitializeVAWorld();
 
-	// Repositions/resizes WorldBounds from GetBoundsPosition() and BoundsSize
+	// Reposition and resize WorldBounds from GetBoundsPosition() and BoundsSize
 	void RefreshWorldBounds();
 
 	// Update the vaWorld with the latest properties
@@ -717,30 +745,37 @@ public:
 	float GetGroupedEAXPan(int32 Index) const;
 	int32 GetGroupedEAXPresetCount() const { return GroupedEAXPresets.Num(); }
 	int32 GetMaximumGroupedEAXCount() const { return GroupedSubmixes.Num(); }
-	// Adds a non-listener emitter to the vaWorld. It automatically becomes a target of the current listener, whichever of the two begins play first. Returns false (and logs why) if the SDK rejected it
+
+	// Add a non-listener emitter to the vaWorld. It automatically becomes a target of the current listener, whichever of the two begins play first.
+	// Returns false and logs the reason if the SDK rejected it
 	bool RegisterEmitter(AVAEmitter* emitter);
 	void UnregisterEmitter(AVAEmitter* emitter);
 
-	// Calls vaWorldAddEmitter on the emitter's handle. Returns false (and logs why) if the SDK rejected it
+	// Calls vaWorldAddEmitter on the emitter's handle. Returns false and logs the reason if the SDK rejected it
 	bool AddEmitterToWorld(AVAEmitter* emitter);
 
 	// For a handle with no actor. name is only used in errors
 	bool AddEmitterToWorld(VAEmitter* handle, const FString& name);
 
-	// Takes over a handle its owner has let go of: removes it from the vaWorld and destroys it once the SDK invokes OnRemoved (after the in-flight results, and the reverb tail if it's kept alive). bAlreadyRemoved skips the removal, for a handle already in its final removal
+
+	// TODO - wording. Comment says 'takes over' but the function says 'release'. Looks like it's for removing emitters and one-shots, so not sure what 'takes over' insinuates.
+	// Takes over a handle its owner has let go of: removes it from the vaWorld and destroys it once the SDK invokes OnRemoved (after the in-flight results, and the reverb tail if it's kept alive).
+	// bAlreadyRemoved skips the removal, for a handle already in its final removal
 	void ReleaseEmitterHandle(VAEmitter* handle, const FString& name, bool bAlreadyRemoved = false);
 
-	// Every listener in a world shares one SDK emitter. The first listener creates it, and it's handed over whenever the current listener changes, so targets stay connected. Returns false if the SDK rejected the first listener's handle
+	// Every listener in the world shares one SDK emitter. The first listener creates it, and it swaps to the current listener so targets stay connected.
+	// Returns false if the SDK rejected the first listener's handle
 	bool RegisterListener(AVAListener* listener);
 
-	// Promotes the first remaining listener if this one was current. The last listener takes the shared handle with it
+	// Unregister a listener and promotes the first remaining listener if it was current.
 	void UnregisterListener(AVAListener* listener);
 
 	bool SetCurrentListener(AVAListener* listener);
 
-	// Hands the shared handle to another listener. The only listener in the world stays current
+	// Hands the shared handle to another listener.
 	void ReleaseCurrentListener(AVAListener* listener);
 
+	// TODO - rename to GetCurrentListener and CurrentListener for clarity
 	// The current listener
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	AVAListener* GetMainListener() const { return MainListener; }
@@ -910,23 +945,31 @@ private:
 	void AddSpawnedGeometry();
 	void AddActorPrimitives(AActor* actor);
 	void AddComponentPrimitives(UActorComponent* component);
+
 	// A slot's material from its render material, then that render material's physical material, else fallbackID
 	int32 ResolveSlotMaterial(const UMaterialInterface* renderMaterial, int32 fallbackID) const;
+
 	// ResolvePhysicalMaterial through PhysicalMaterialCache
 	bool ResolveBodyMaterial(const UPhysicalMaterial* physicalMaterial, int32& outMaterialID) const;
+
 	// The material of a shape's or a static mesh's simple collision, from its physical material: the component's BodyInstance override, else its body setup's. False if neither is matched
 	bool ResolveCollisionMaterial(const FBodyInstance& bodyInstance, const UBodySetup* bodySetup, int32& outMaterialID) const;
+
 	// The actor and every actor attached below it
 	static void CollectActorTree(AActor* actor, TSet<AActor*>& tree);
+
 	void AddShapePrimitive(UShapeComponent* shape, const FVAPrimitiveSettings& settings);
 	void AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform);
 	void AddLandscapePrimitive(ULandscapeHeightfieldCollisionComponent* landscapeComponent, const FVAPrimitiveSettings& settings);
 	// Fills one material per triangle, from the material of each triangle's slot in key.SlotMaterials. Left empty if every triangle uses the primitive's material. Returns false if there are no render triangles, warning if the mesh has no render data or bake
 	bool ReadRenderTriangles(UStaticMesh* staticMesh, const FVAMeshKey& key, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const;
+
 	// The render triangles' key, or false if every slot is ignored
 	static bool MakeRenderMeshKey(UStaticMesh* staticMesh, const FVAPrimitiveSettings& settings, FVAMeshKey& outKey);
+
 	// readVertices is only called when no placement of this mesh exists yet. It fills the triangle list in mesh space and optionally one SDK material per triangle (empty for none), or returns false if there is none
 	bool AddMeshPrimitive(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission);
+	
 	bool PassesCollisionFilter(const UPrimitiveComponent* component) const;
 
 	// Sets the primitive's transform, adds it to the vaWorld and tracks its component's movement. Destroys it if the SDK rejects it

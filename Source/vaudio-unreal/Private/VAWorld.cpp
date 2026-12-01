@@ -1494,10 +1494,10 @@ void AVAWorld::ExportWorld()
 		return;
 	}
 
-	ExportToFile(TEXT("vaudio_export.va"));
+	ExportWorldToPath(TEXT("vaudio_export.va"));
 }
 
-bool AVAWorld::ExportToFile(const FString& Path)
+bool AVAWorld::ExportWorldToPath(const FString& Path)
 {
 	if (!World)
 	{

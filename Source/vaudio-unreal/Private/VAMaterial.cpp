@@ -1,4 +1,4 @@
-// AI-created
+// Human-created
 
 #include "VAMaterial.h"
 #include "VAWorld.h"
@@ -8,6 +8,7 @@
 #include "VALog.h"
 #include "VaudioUnrealModule.h"
 
+// These functions are private to this file
 namespace
 {
 	struct FVAMaterialDefaults
@@ -22,12 +23,13 @@ namespace
 		VAColor Color;
 	};
 
-	// Read once from a scratch world, since a running world's values may already be overridden by a VADefaultMaterial
+	// Read defaults once from a scratch world on startup
 	const FVAMaterialDefaults& GetMaterialDefaults(int32 MaterialId)
 	{
 		static FVAMaterialDefaults Defaults[VAMaterialTypeCount];
 		static bool bCached = false;
 
+		// Lazy init
 		if (!bCached && FVaudioUnrealModule::IsSdkLoaded())
 		{
 			VAWorld* World = vaWorldCreate();
@@ -95,7 +97,7 @@ void UVAMaterialBase::ApplyToWorld(AVAWorld* Owner) const
 {
 	VAWorld* World = Owner ? Owner->GetVAWorld() : nullptr;
 
-	// Null if Owner's own BeginPlay hasn't run yet - nothing to apply the material to.
+	// Null if Owner's own BeginPlay hasn't run yet
 	if (!World)
 		return;
 
@@ -147,7 +149,8 @@ void UVADefaultMaterial::RestoreWorldDefaults(AVAWorld* Owner) const
 	int32 MaterialId = (int32)EVAMaterialToVA(MaterialType);
 	const FVAMaterialDefaults& Defaults = GetMaterialDefaults(MaterialId);
 
-	SetWorldMaterial(World, MaterialId, GetName(), Defaults.AbsorptionLF, Defaults.AbsorptionHF, Defaults.Scattering, Defaults.TransmissionLF, Defaults.TransmissionHF, Defaults.FlatTransmissionLF, Defaults.FlatTransmissionHF, Defaults.Color);
+	SetWorldMaterial(World, MaterialId, GetName(), Defaults.AbsorptionLF, Defaults.AbsorptionHF, Defaults.Scattering,
+					 Defaults.TransmissionLF, Defaults.TransmissionHF, Defaults.FlatTransmissionLF, Defaults.FlatTransmissionHF, Defaults.Color);
 }
 
 #if WITH_EDITOR
@@ -167,6 +170,7 @@ bool UVACustomMaterial::GetMaterialID(const AVAWorld* Owner, int32& OutMaterialI
 
 	if (OutMaterialId == 0)
 	{
+		// TODO - log the world's name
 		VA_ERROR(TEXT("Custom material '%s' has no ID in this VAWorld. Add it to the VAWorld's Materials array."), *GetName());
 		return false;
 	}

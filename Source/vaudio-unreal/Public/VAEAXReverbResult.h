@@ -115,5 +115,19 @@ struct FVAEAXReverbResult
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	bool bDecayHFLimit = false;
 
-	// TODO - add new FMOD variables here (`HighCut`, `LowShelfGain`, `WetLevel` and `EarlyLateMix`)
+	// Cutoff frequency of a low-pass filter on the reverb, in Hz (20-20000). Matches FMOD's DSP_SFXREVERB.HIGHCUT
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float HighCut = 20000.0f;
+
+	// Gain of a low-shelf filter on the reverb at LFReference, in decibels (-36-12). Matches FMOD's DSP_SFXREVERB.LOWSHELFGAIN
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float LowShelfGain = 0.0f;
+
+	// Level of the reverb signal, in decibels (-80-20). HighCut and LowShelfGain only cut from it. Matches FMOD's DSP_SFXREVERB.WETLEVEL
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float WetLevel = -80.0f;
+
+	// Blend of late reverb to early reflections, in percent (0-100). 0 is only early reflections, 100 is only late reverb. Matches FMOD's DSP_SFXREVERB.EARLYLATEMIX
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float EarlyLateMix = 50.0f;
 };
