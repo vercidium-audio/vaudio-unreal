@@ -31,6 +31,7 @@ void FVaudioUnrealModule::StartupModule()
 #if WITH_EDITOR
 	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&UVAMeshMaterialUserData::OnObjectPropertyChanged);
 	ObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddStatic(&UVAMeshMaterialUserData::OnObjectTransacted);
+	EditedMeshTickerHandle = VATicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&UVAMeshMaterialUserData::TickEditedMeshes));
 #endif
 }
 
@@ -134,6 +135,7 @@ void FVaudioUnrealModule::ShutdownModule()
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
 	FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
+	VATicker::GetCoreTicker().RemoveTicker(EditedMeshTickerHandle);
 #endif
 
 	if (GEngine)

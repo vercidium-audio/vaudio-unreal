@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modules/ModuleManager.h"
+#include "VAEngineCompat.h"
 
 class FVaudioUnrealModule : public IModuleInterface
 {
@@ -23,4 +24,5 @@ private:
 	FDelegateHandle PostEngineInitHandle;
 	FDelegateHandle ObjectPropertyChangedHandle;
 	FDelegateHandle ObjectTransactedHandle;
+	VATickerHandle EditedMeshTickerHandle;
 };

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "GameFramework/Actor.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/EngineVersionComparison.h"
@@ -32,6 +33,15 @@ using VABlueprintReal = double;
 #define VA_EXPECTED_FLOAT_SIZE 8
 #define VA_SDK_PRECISION_NAME "double"
 #define VA_SDK_FOLDER_NAME "3d/native-double"
+#endif
+
+// 5.0 renamed the core ticker to the thread-safe FTSTicker, with its own handle type
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+using VATicker = FTicker;
+using VATickerHandle = FDelegateHandle;
+#else
+using VATicker = FTSTicker;
+using VATickerHandle = FTSTicker::FDelegateHandle;
 #endif
 
 // 5.8 deprecated the FCoreDelegates::OnPostEngineInit field in favour of GetOnPostEngineInit(), which 5.7 doesn't have

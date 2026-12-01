@@ -557,6 +557,16 @@ public:
 	UFUNCTION(CallInEditor, Category = "Vercidium Audio", meta = (DisplayName = "Bake Geometry For Shipping"))
 	void BakeGeometry();
 
+	// Moves and resizes the bounds to fit every static mesh, shape and landscape in the loaded, visible levels, whether it's raytraced or not, skipping components with collision disabled (e.g. sky sphere meshes) and actors that aren't level bounds relevant (lights, reflection captures, or anything with Relevant for Level Bounds unticked), then shrinks each axis by 1m (if possible), so rays can't travel around the outside of the level (e.g. under a landscape). The editor module runs it when a VAWorld with default bounds is added to an editor level. Unloaded World Partition cells aren't included
+	UFUNCTION(CallInEditor, Category = "Vercidium Audio", meta = (DisplayName = "Fit Bounds To Level"))
+	void FitBoundsToLevel();
+
+	// The box FitBoundsToLevel fits, before the inset. Invalid if the level has no geometry
+	FBox GetLevelGeometryBounds() const;
+
+	// How far FitBoundsToLevel moves each side in, for level geometry of this size: 1m on axes at least 3m long, else 0
+	FVector GetFitBoundsInset(const FVector& size) const;
+
 	// True if BakeGeometry would now produce something different: a mesh was added, removed, swapped or edited, or its VAMeshMaterial changed. Always false if nothing is baked. Only looks at loaded actors, so it's checked when the level is saved or cooked without loading World Partition cells
 	bool IsBakedGeometryStale(FString* OutReason = nullptr) const;
 #endif

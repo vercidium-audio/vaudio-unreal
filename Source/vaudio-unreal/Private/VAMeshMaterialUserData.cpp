@@ -10,6 +10,9 @@
 #include "LandscapeProxy.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 #include "Misc/ITransaction.h"
 #else
@@ -110,10 +113,55 @@ void UVAMeshMaterialUserData::OnObjectTransacted(UObject* object, const FTransac
 		RefreshRunningWorlds(Cast<UStaticMesh>(bodySetup->GetOuter()));
 }
 
+static TMap<TObjectKey<UStaticMesh>, FGuid> GBodySetupGuids;
+
+static FGuid GetBodySetupGuid(const UStaticMesh* mesh)
+{
+	const UBodySetup* bodySetup = mesh->GetBodySetup();
+	return bodySetup ? bodySetup->BodySetupGuid : FGuid();
+}
+
+void UVAMeshMaterialUserData::CheckBodySetupChanges(const TArray<UObject*>& assets)
+{
+	TMap<TObjectKey<UStaticMesh>, FGuid> checked;
+
+	for (UObject* asset : assets)
+	{
+		UStaticMesh* mesh = Cast<UStaticMesh>(asset);
+
+		if (!mesh)
+			continue;
+
+		FGuid guid = GetBodySetupGuid(mesh);
+		const FGuid* previous = GBodySetupGuids.Find(mesh);
+
+		if (previous && *previous != guid)
+			RefreshRunningWorlds(mesh);
+
+		checked.Add(mesh, guid);
+	}
+
+	GBodySetupGuids = MoveTemp(checked);
+}
+
+bool UVAMeshMaterialUserData::TickEditedMeshes(float deltaTime)
+{
+	if (GEditor && AVAWorld::RunningWorlds.Num() > 0)
+		CheckBodySetupChanges(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets());
+	else
+		GBodySetupGuids.Reset();
+
+	return true;
+}
+
 void UVAMeshMaterialUserData::RefreshRunningWorlds(const UStaticMesh* mesh)
 {
 	if (!mesh)
 		return;
+
+	// Edits that are already notified, e.g. Remove Collision, also change the GUID, so the poll doesn't refresh them a second time
+	if (FGuid* polled = GBodySetupGuids.Find(mesh))
+		*polled = GetBodySetupGuid(mesh);
 
 	for (const TWeakObjectPtr<AVAWorld>& weakWorld : AVAWorld::RunningWorlds)
 	{

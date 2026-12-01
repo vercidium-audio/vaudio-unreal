@@ -88,6 +88,12 @@ public:
 	// Refresh the mesh's components when its simple collision is added, removed or edited, e.g. the Static Mesh editor's Remove Collision, which only transacts the body setup, or an undo of it
 	static void OnObjectTransacted(UObject* object, const class FTransactionObjectEvent& event);
 
+	// Refresh the meshes among these assets whose body setup GUID changed since the last check, e.g. the Static Mesh editor's Auto Convex Collision, whose async decomposition writes the hulls on a later tick with no transaction or property change. A mesh's first check only records its GUID, and meshes not passed are forgotten
+	static void CheckBodySetupChanges(const TArray<UObject*>& assets);
+
+	// Polls the body setups of the meshes open in an asset editor, called by the module's core ticker
+	static bool TickEditedMeshes(float deltaTime);
+
 private:
 	static void RefreshRunningWorlds(const UStaticMesh* mesh);
 #endif

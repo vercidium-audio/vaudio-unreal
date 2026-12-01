@@ -418,6 +418,69 @@ void AVAWorld::AddLevelGeometry(ULevel* level)
 		AddActorGeometry(actor);
 }
 
+// Whether a component is a kind that can become raytracing geometry, whatever its materials
+static bool IsGeometryComponent(const UActorComponent* component)
+{
+	const UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
+	return (meshComponent && meshComponent->GetStaticMesh()) || Cast<UShapeComponent>(component) || Cast<ULandscapeHeightfieldCollisionComponent>(component);
+}
+
+#if WITH_EDITOR
+FBox AVAWorld::GetLevelGeometryBounds() const
+{
+	FBox bounds(ForceInit);
+	UWorld* world = GetWorld();
+
+	if (!world)
+		return bounds;
+
+	for (TActorIterator<AActor> it(world); it; ++it)
+	{
+		// Other VAWorlds' bounds boxes are shape components too. Lights, reflection captures and sky spheres aren't level bounds relevant
+		if (!IsValid(*it) || it->IsA<AVAWorld>() || !it->IsLevelBoundsRelevant())
+			continue;
+
+		// Sky sphere meshes (e.g. BP_Sky_Sphere's) and other decorative meshes have no collision
+		for (UActorComponent* component : it->GetComponents())
+			if (IsGeometryComponent(component) && component->IsRegistered() && Cast<UPrimitiveComponent>(component)->IsCollisionEnabled())
+				bounds += Cast<UPrimitiveComponent>(component)->Bounds.GetBox();
+	}
+
+	return bounds;
+}
+
+FVector AVAWorld::GetFitBoundsInset(const FVector& size) const
+{
+	const float meter = 1.0f / MetersPerUnit;
+	FVector inset;
+
+	for (int32 axis = 0; axis < 3; axis++)
+		inset[axis] = size[axis] >= meter * 3.0f ? meter : 0.0f;
+
+	return inset;
+}
+
+void AVAWorld::FitBoundsToLevel()
+{
+	FBox bounds = GetLevelGeometryBounds();
+
+	if (!bounds.IsValid)
+	{
+		VA_WARN_NAMED(TEXT("The level has no static meshes, shapes or landscapes to fit the bounds to"));
+		return;
+	}
+
+	// Inset so rays can't travel around the outside of the level, e.g. under a landscape. Axes under 3 m keep their full size
+	const FVector inset = GetFitBoundsInset(bounds.GetSize());
+	bounds.Min += inset;
+	bounds.Max -= inset;
+
+	Modify();
+	SetBoundsSize(bounds.GetSize());
+	SetActorLocation(bounds.Min);
+}
+#endif
+
 void AVAWorld::AddActorGeometry(AActor* actor)
 {
 	if (!IsValid(actor) || actor->IsActorBeingDestroyed())
@@ -427,10 +490,7 @@ void AVAWorld::AddActorGeometry(AActor* actor)
 
 	for (UActorComponent* component : actor->GetComponents())
 	{
-		UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
-		bool isGeometry = (meshComponent && meshComponent->GetStaticMesh()) || Cast<UShapeComponent>(component) || Cast<ULandscapeHeightfieldCollisionComponent>(component);
-
-		if (!isGeometry)
+		if (!IsGeometryComponent(component))
 			continue;
 
 		// Already added by an earlier scan
