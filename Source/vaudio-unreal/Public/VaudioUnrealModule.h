@@ -1,4 +1,4 @@
-// HUman-created
+// Human-created
 
 #pragma once
 
@@ -22,4 +22,5 @@ private:
 
 	FDelegateHandle PostEngineInitHandle;
 	FDelegateHandle ObjectPropertyChangedHandle;
+	FDelegateHandle ObjectTransactedHandle;
 };

@@ -9,6 +9,14 @@
 #include "Components/PrimitiveComponent.h"
 #include "LandscapeProxy.h"
 
+#if WITH_EDITOR
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+#include "Misc/ITransaction.h"
+#else
+#include "Misc/TransactionObjectEvent.h"
+#endif
+#endif
+
 FString UVAMeshMaterialUserData::GetContext() const
 {
 	return FString::Printf(TEXT(" (VAMeshMaterial on mesh '%s')"), *GetNameSafe(GetOuter()));
@@ -91,6 +99,15 @@ void UVAMeshMaterialUserData::OnObjectPropertyChanged(UObject* object, FProperty
 			if (AVAWorld* world = weakWorld.Get())
 				world->RebuildPrimitives();
 	}
+}
+
+void UVAMeshMaterialUserData::OnObjectTransacted(UObject* object, const FTransactionObjectEvent& event)
+{
+	if (event.GetEventType() == ETransactionObjectEventType::Snapshot)
+		return;
+
+	if (UBodySetup* bodySetup = Cast<UBodySetup>(object))
+		RefreshRunningWorlds(Cast<UStaticMesh>(bodySetup->GetOuter()));
 }
 
 void UVAMeshMaterialUserData::RefreshRunningWorlds(const UStaticMesh* mesh)

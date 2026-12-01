@@ -85,6 +85,9 @@ public:
 	// Refresh the mesh's components in running worlds when a VAMeshMaterial is added or removed
 	static void OnObjectPropertyChanged(UObject* object, FPropertyChangedEvent& event);
 
+	// Refresh the mesh's components when its simple collision is added, removed or edited, e.g. the Static Mesh editor's Remove Collision, which only transacts the body setup, or an undo of it
+	static void OnObjectTransacted(UObject* object, const class FTransactionObjectEvent& event);
+
 private:
 	static void RefreshRunningWorlds(const UStaticMesh* mesh);
 #endif

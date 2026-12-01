@@ -30,6 +30,7 @@ void FVaudioUnrealModule::StartupModule()
 
 #if WITH_EDITOR
 	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&UVAMeshMaterialUserData::OnObjectPropertyChanged);
+	ObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddStatic(&UVAMeshMaterialUserData::OnObjectTransacted);
 #endif
 }
 
@@ -132,6 +133,7 @@ void FVaudioUnrealModule::ShutdownModule()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
+	FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
 #endif
 
 	if (GEngine)
