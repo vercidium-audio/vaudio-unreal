@@ -20,7 +20,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogVAAmbientSoundConversion, Log, All);
 
-// Spawns T in the ambient sound's place, lets configure copy the audio component's settings before construction finishes, then moves the label, folder, tags and attachments over and destroys the ambient sound
+// Spawns T in the ambient sound's place, lets configure copy the audio component's settings before construction finishes, then moves the label, folder, tags and attachments over (to the ambient sound's parent if T has no root component) and destroys the ambient sound
 template <typename T>
 static T* Replace(AAmbientSound* ambientSound, TArray<FString>& outWarnings, TFunctionRef<void(T*, UAudioComponent*, const FString&)> configure)
 {
@@ -70,8 +70,14 @@ static T* Replace(AAmbientSound* ambientSound, TArray<FString>& outWarnings, TFu
 	actor->Tags = ambientSound->Tags;
 	actor->SetFolderPath(ambientSound->GetFolderPath());
 
-	if (AActor* parent = ambientSound->GetAttachParentActor())
-		actor->AttachToActor(parent, FAttachmentTransformRules::KeepWorldTransform, ambientSound->GetAttachParentSocketName());
+	AActor* parent = ambientSound->GetAttachParentActor();
+	const FName socket = ambientSound->GetAttachParentSocketName();
+
+	// A VASourceAmbient has no root component, so it can't be attached or have children. Its children move to the ambient sound's parent instead
+	const bool hasRoot = actor->GetRootComponent() != nullptr;
+
+	if (parent && hasRoot)
+		actor->AttachToActor(parent, FAttachmentTransformRules::KeepWorldTransform, socket);
 
 	TArray<AActor*> children;
 	ambientSound->GetAttachedActors(children);
@@ -79,7 +85,13 @@ static T* Replace(AAmbientSound* ambientSound, TArray<FString>& outWarnings, TFu
 	for (AActor* child : children)
 	{
 		child->Modify();
-		child->AttachToActor(actor, FAttachmentTransformRules::KeepWorldTransform);
+
+		if (hasRoot)
+			child->AttachToActor(actor, FAttachmentTransformRules::KeepWorldTransform);
+		else if (parent)
+			child->AttachToActor(parent, FAttachmentTransformRules::KeepWorldTransform, socket);
+		else
+			child->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	}
 
 	world->EditorDestroyActor(ambientSound, true);
@@ -207,7 +219,7 @@ static void ExtendActorContextMenu()
 		section.AddMenuEntry(
 			"ConvertToVASourceAmbient",
 			LOCTEXT("ConvertAmbientLabel", "Convert to VASourceAmbient"),
-			LOCTEXT("ConvertAmbientTooltip", "Replaces the selected ambient sounds with non-spatialised VASourceAmbients that are muffled by the listener's ambient filter, keeping their sound, transform and volume and pitch multipliers"),
+			LOCTEXT("ConvertAmbientTooltip", "Replaces the selected ambient sounds with non-spatialised VASourceAmbients that are muffled by the listener's ambient filter, keeping their sound and volume and pitch multipliers. A VASourceAmbient has no location, so attached actors move to the ambient sound's parent"),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([]() { ConvertSelected<AVASourceAmbient>(&VAAmbientSoundConversion::ConvertToAmbient); })));
 	}));
