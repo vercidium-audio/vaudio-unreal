@@ -145,7 +145,8 @@ void AVASourceLeech::UpdateMultipliers()
 	Playback.SetPitchMultiplier(PitchMultiplier);
 
 	// Found every tick, as the VAWorld may begin play after this actor
-	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(AVAWorld::Find(this), bReverbOnly));
+	if (AVAWorld* audioWorld = AVAWorld::Find(this))
+		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 }
 
 void AVASourceLeech::UpdatePlayback(AVAEmitter* emitter)
@@ -211,6 +212,11 @@ void AVASourceLeech::Stop()
 	VACancelPendingPlay(bPlayPending, bPlayAttempted);
 	PendingStartTime = 0.0f;
 	Playback.Stop();
+}
+
+void AVASourceLeech::OnAudioWorldEnded()
+{
+	VAStopForWorldEnd(Playback, bPlayPending, bPlayAttempted, PendingStartTime);
 }
 
 bool AVASourceLeech::IsLooping() const

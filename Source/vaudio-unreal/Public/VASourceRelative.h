@@ -56,6 +56,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio|Source")
 	void Stop();
 
+	// Called by the VAWorld when it ends play. See VAStopForWorldEnd
+	void OnAudioWorldEnded();
+
 	// False while paused
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Source")
 	bool IsPlaying() const { return Playback.IsPlaying(); }

@@ -46,9 +46,8 @@ void AVASource::InitializeTypeSpecific()
 
 void AVASource::DeinitializeTypeSpecific()
 {
-	// A loop stopped by its VAWorld ending hasn't finished, so this source waits for the next VAWorld rather than being destroyed
-	if (Playback.HasSound() && SourceSound && SourceSound->IsLooping())
-		bPlayAttempted = false;
+	// A loop stopped by its VAWorld ending hasn't finished, so this source plays it again once the next VAWorld is ready rather than being destroyed
+	VAStopForWorldEnd(Playback, bPlayPending, bPlayAttempted, PendingStartTime);
 
 	Super::DeinitializeTypeSpecific();
 }
@@ -89,7 +88,7 @@ void AVASource::TickTypeSpecific(float DeltaTime)
 	Super::TickTypeSpecific(DeltaTime);
 
 	// Like the actor-free one-shots, a spawned source doesn't wait for a listener. A user's source does
-	if (bSpawnedAsOneShot && bPlayPending && !GetAudioWorld()->GetMainListener())
+	if (bSpawnedAsOneShot && bPlayPending && !GetAudioWorld()->GetCurrentListener())
 	{
 		bPlayPending = false;
 		bPlayAttempted = true;

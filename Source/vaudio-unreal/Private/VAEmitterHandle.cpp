@@ -75,7 +75,7 @@ VALowPassFilter* VAGetListenerMuffling(VAEmitter* handle, const AVAWorld* world)
 	if (!world || !handle)
 		return nullptr;
 
-	AVAListener* listener = world->GetMainListener();
+	AVAListener* listener = world->GetCurrentListener();
 
 	if (!listener || !listener->GetVAEmitter())
 		return nullptr;
@@ -112,7 +112,7 @@ void VASuspendHandle(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& 
 
 	held.bSuspended = true;
 
-	AVAListener* listener = world ? world->GetMainListener() : nullptr;
+	AVAListener* listener = world ? world->GetCurrentListener() : nullptr;
 
 	if (!listener || !listener->GetVAEmitter())
 		return;
@@ -132,7 +132,7 @@ void VAResumeHandle(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& h
 
 	held.bSuspended = false;
 
-	AVAListener* listener = world ? world->GetMainListener() : nullptr;
+	AVAListener* listener = world ? world->GetCurrentListener() : nullptr;
 
 	if (listener && listener->GetVAEmitter())
 		listener->AddTarget(handle, name);
@@ -163,7 +163,7 @@ static bool VAIsWaitingForOwnEAX(VAEmitter* handle)
 
 bool VAIsListenerReverbReady(const AVAWorld* world)
 {
-	AVAListener* listener = world ? world->GetMainListener() : nullptr;
+	AVAListener* listener = world ? world->GetCurrentListener() : nullptr;
 	VAEmitter* handle = listener ? listener->GetVAEmitter() : nullptr;
 
 	if (!handle)
@@ -201,7 +201,7 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 		return false;
 
 	VAWorld* vaWorld = world->GetVAWorld();
-	AVAListener* listener = world->GetMainListener();
+	AVAListener* listener = world->GetCurrentListener();
 
 	// The listener ended play
 	if (!vaWorld || !listener || !listener->GetVAEmitter())

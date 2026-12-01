@@ -70,6 +70,9 @@ public:
 
 	const FVASourcePlayback& GetPlayback() const { return Playback; }
 
+	// Called by the VAWorld when it ends play. Stops the sound, and a looping one plays again from the start once the next VAWorld is ready
+	void OnAudioWorldEnded();
+
 private:
 	UPROPERTY(Transient)
 	FVASourcePlayback Playback;

@@ -113,6 +113,29 @@ bool FVASourcePlayback::HasSound() const
 	return false;
 }
 
+bool FVASourcePlayback::HasLoopingSound() const
+{
+	for (UAudioComponent* component : Components)
+		if (IsValid(component) && component->IsPlaying() && component->Sound && component->Sound->IsLooping())
+			return true;
+
+	return false;
+}
+
+bool VAStopForWorldEnd(FVASourcePlayback& Playback, bool& bAutoPlayPending, bool& bPlayAttempted, float& PendingStartTime)
+{
+	const bool looping = Playback.HasLoopingSound();
+	Playback.Stop();
+
+	if (!looping)
+		return false;
+
+	bAutoPlayPending = true;
+	bPlayAttempted = false;
+	PendingStartTime = 0.0f;
+	return true;
+}
+
 void FVASourcePlayback::SetPaused(bool bPause)
 {
 	if (bPause == bPaused)

@@ -32,6 +32,6 @@ enum class EVABoundsFollow : uint8
 	// The actor's location is the bounds' minimum corner
 	None,
 
-	// The bounds are centred on the current listener during play
+	// During play the VAWorld moves itself so the bounds are centred on the current listener
 	Listener,
 };

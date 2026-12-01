@@ -623,7 +623,7 @@ int32 AVAWorld::ResolveSlotMaterial(const UMaterialInterface* renderMaterial, in
 	if (!renderMaterial)
 		return fallbackID;
 
-	// Before play, custom materials only have a placeholder ID, so nothing is cached
+	// Before play, Materials can still change the custom IDs, so nothing is cached
 	const int32* cached = World ? RenderMaterialCache.Find(TObjectKey<UMaterialInterface>(renderMaterial)) : nullptr;
 	int32 materialID = INDEX_NONE;
 
@@ -837,7 +837,7 @@ bool AVAWorld::ReadRenderTriangles(UStaticMesh* staticMesh, const FVAMeshKey& ke
 	return outVertices.Num() > 0;
 }
 
-bool AVAWorld::GetMeshTriangles(UStaticMeshComponent* meshComponent, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
+bool AVAWorld::GetMeshRenderTriangles(UStaticMeshComponent* meshComponent, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
 {
 	UStaticMesh* staticMesh = meshComponent ? meshComponent->GetStaticMesh() : nullptr;
 	FVAPrimitiveSettings settings;

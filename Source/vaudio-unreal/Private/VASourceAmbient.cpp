@@ -83,9 +83,10 @@ void AVASourceAmbient::Tick(float DeltaTime)
 
 	// Found every tick, as the VAWorld may begin play after this actor
 	AVAWorld* audioWorld = AVAWorld::Find(this);
-	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(audioWorld, bReverbOnly));
+	if (audioWorld)
+		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 
-	AVAListener* listener = audioWorld ? audioWorld->GetMainListener() : nullptr;
+	AVAListener* listener = audioWorld ? audioWorld->GetCurrentListener() : nullptr;
 
 	// The listener may not have begun play yet
 	if (!listener || !listener->GetVAEmitter())
@@ -127,10 +128,18 @@ void AVASourceAmbient::Tick(float DeltaTime)
 		TrySpawnSourceSound();
 }
 
+void AVASourceAmbient::OnAudioWorldEnded()
+{
+	if (Playback.HasLoopingSound())
+		bSourcePendingSpawn = true;
+
+	Playback.Stop();
+}
+
 bool AVASourceAmbient::IsReadyToPlay() const
 {
 	AVAWorld* audioWorld = AVAWorld::Find(this);
-	AVAListener* listener = audioWorld ? audioWorld->GetMainListener() : nullptr;
+	AVAListener* listener = audioWorld ? audioWorld->GetCurrentListener() : nullptr;
 	VAEmitter* vaListener = listener ? listener->GetVAEmitter() : nullptr;
 
 	float gainLF, gainHF;

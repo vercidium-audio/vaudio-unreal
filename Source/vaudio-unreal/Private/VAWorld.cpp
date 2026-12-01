@@ -8,6 +8,7 @@
 #include "VASource.h"
 #include "VASourceRelative.h"
 #include "VASourceLeech.h"
+#include "VASourceAmbient.h"
 #include "VAListener.h"
 #include "VAMaterial.h"
 #include "VAReverbConversion.h"
@@ -115,23 +116,20 @@ void AVAWorld::RefreshWorldBounds()
 
 void AVAWorld::OnRootMoved(USceneComponent* UpdatedComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
+	PushBoundsPosition();
+}
+
+void AVAWorld::PushBoundsPosition()
+{
 	if (World)
-		FollowBounds();
+		vaWorldSetPositionUnreal(World, GetActorLocation());
 
 	RefreshWorldBounds();
 }
 
-FVector AVAWorld::GetBoundsTarget() const
-{
-	if (BoundsFollow != EVABoundsFollow::Listener)
-		return GetActorLocation();
-
-	return MainListener ? MainListener->GetActorLocation() - BoundsSize * 0.5 : BoundsPosition;
-}
-
 bool AVAWorld::IsWithinBounds(const FVector& Position) const
 {
-	const FVector min = GetBoundsPosition();
+	const FVector min = GetActorLocation();
 	const FVector max = min + BoundsSize;
 	return Position.X >= min.X && Position.Y >= min.Y && Position.Z >= min.Z && Position.X <= max.X && Position.Y <= max.Y && Position.Z <= max.Z;
 }
@@ -148,19 +146,17 @@ bool AVAWorld::IsSilencedByBounds(const FVector& position, bool bClampPosition) 
 	return bEmittersOutsideTheWorldAreMuffled && IsOutsideBounds(position, bClampPosition);
 }
 
-void AVAWorld::PlaceBounds()
+void AVAWorld::FollowListener(bool bForce)
 {
-	BoundsPosition = GetBoundsTarget();
-	vaWorldSetPositionUnreal(World, BoundsPosition);
-	RefreshWorldBounds();
-}
+	if (!World || BoundsFollow != EVABoundsFollow::Listener || !CurrentListener)
+		return;
 
-void AVAWorld::FollowBounds()
-{
-	FVector target = GetBoundsTarget();
+	const FVector target = CurrentListener->GetActorLocation() - BoundsSize * 0.5;
+	const FVector location = GetActorLocation();
 
-	if (target != BoundsPosition && FVector::DistSquared(target, BoundsPosition) >= FMath::Square(BoundsUpdateDistance))
-		PlaceBounds();
+	// OnRootMoved pushes the new location to the SDK
+	if (target != location && (bForce || FVector::DistSquared(target, location) >= FMath::Square(BoundsUpdateDistance)))
+		SetActorLocation(target);
 }
 
 FVector AVAWorld::ClampBoundsSize(const FVector& size) const
@@ -188,17 +184,14 @@ void AVAWorld::SetBoundsSize(const FVector& size)
 	vaWorldSetSizeUnreal(World, BoundsSize);
 
 	// Stay centred on the listener, where a fixed box keeps its minimum corner
-	if (BoundsFollow == EVABoundsFollow::Listener)
-		PlaceBounds();
+	FollowListener(true);
 }
 
 void AVAWorld::SetBoundsFollow(EVABoundsFollow follow)
 {
 	BoundsFollow = follow;
 	ReclampBoundsSize();
-
-	if (World)
-		PlaceBounds();
+	FollowListener(true);
 }
 
 void AVAWorld::SetBoundsUpdateDistance(float distance)
@@ -219,7 +212,8 @@ void AVAWorld::UpdateVAWorld()
 	// World bounds. BoundsUpdateDistance can be written directly from Blueprint, so clamp again here
 	BoundsSize = ClampBoundsSize(BoundsSize);
 	vaWorldSetSizeUnreal(World, BoundsSize);
-	PlaceBounds();
+	PushBoundsPosition();
+	FollowListener(true);
 
 	// World config
 	vaWorldSetInverseSpeedOfSound(World, 1.0f / FMath::Max(0.0001f, SpeedOfSound));
@@ -335,7 +329,7 @@ AVAWorld* AVAWorld::Find(const UObject* WorldContextObject)
 // Without a listener a one-shot never becomes ready (a relative one waits for its reverb), and one may never begin play, so it's dropped rather than left waiting. One silenced by the bounds would never be heard, so it isn't created either, unless it's a looping VASource, which waits for the bounds (an actor-free one-shot is removed when it's silenced)
 static bool VACanStartOneShot(const AVAWorld* audioWorld, const TCHAR* function, USoundBase* sound, const FVector& position, bool bClampPosition, bool bWaitsForBounds)
 {
-	if (!audioWorld || !audioWorld->GetMainListener())
+	if (!audioWorld || !audioWorld->GetCurrentListener())
 	{
 		VA_WARN(TEXT("%s was dropped, as there's no VAListener that has begun play. One-shots don't wait for a listener"), function);
 		return false;
@@ -400,17 +394,14 @@ static AVASource* VASpawnOneShot(const TCHAR* function, UWorld* world, USoundBas
 	return source;
 }
 
-void AVAWorld::WarnIfLooping(const TCHAR* function, USoundBase* sound, const TCHAR* alternative)
+// A Play* sound can't be stopped on its own and is only released when it finishes, so a looping one would play forever
+static bool VARejectLooping(const TCHAR* function, USoundBase* sound, const TCHAR* alternative)
 {
 	if (!sound->IsLooping())
-		return;
+		return false;
 
-	// Weak, so a new sound at a destroyed one's address isn't mistaken for it
-	bool alreadyWarned = false;
-	LoopingWarnedSounds.Add(TWeakObjectPtr<USoundBase>(sound), &alreadyWarned);
-
-	if (!alreadyWarned)
-		VA_WARN(TEXT("%s was given '%s', which loops, so it never finishes and only AVAWorld::StopOneShots() stops it. Use %s for looping sounds"), function, *sound->GetName(), alternative);
+	VA_ERROR(TEXT("%s rejected '%s', as it loops, so it would never finish. Use %s for looping sounds"), function, *sound->GetName(), alternative);
+	return true;
 }
 
 void AVAWorld::PlaySoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const FVAOneShotSettings& Settings)
@@ -423,7 +414,9 @@ void AVAWorld::PlaySoundAtLocation(const UObject* WorldContextObject, USoundBase
 		return;
 	}
 
-	audioWorld->WarnIfLooping(TEXT("PlaySoundAtLocation"), Sound, TEXT("SpawnSoundAtLocation"));
+	if (VARejectLooping(TEXT("PlaySoundAtLocation"), Sound, TEXT("SpawnSoundAtLocation")))
+		return;
+
 	audioWorld->StartLocationOneShot(Sound, Location, Settings);
 }
 
@@ -492,7 +485,9 @@ void AVAWorld::PlaySoundRelative(const UObject* WorldContextObject, USoundBase* 
 		return;
 	}
 
-	audioWorld->WarnIfLooping(TEXT("PlaySoundRelative"), Sound, TEXT("a VASourceRelative"));
+	if (VARejectLooping(TEXT("PlaySoundRelative"), Sound, TEXT("a VASourceRelative")))
+		return;
+
 	audioWorld->StartRelativeOneShot(Sound, VolumeMultiplier, PitchMultiplier);
 }
 
@@ -519,7 +514,9 @@ void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float Volu
 		return;
 	}
 
-	audioWorld->WarnIfLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech"));
+	if (VARejectLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech")))
+		return;
+
 	audioWorld->StartLeechOneShot(Sound, Emitter, VolumeMultiplier, PitchMultiplier, AttenuationSettings);
 }
 
@@ -667,7 +664,7 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 		return;
 	}
 
-	MainListener->AddTarget(handle, name);
+	CurrentListener->AddTarget(handle, name);
 
 	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
 	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location);
@@ -810,7 +807,7 @@ void AVAWorld::UpdateOneShots()
 			if (!IsOneShotReady(oneShot))
 			{
 				// The last listener left, or the leeched emitter was destroyed, before it was ready. Like a new one-shot, it doesn't wait for a listener
-				if (!MainListener || (!oneShot.bRelative && !oneShot.Handle && !oneShot.Emitter.IsValid()))
+				if (!CurrentListener || (!oneShot.bRelative && !oneShot.Handle && !oneShot.Emitter.IsValid()))
 					RemoveOneShot(i);
 
 				continue;
@@ -842,7 +839,6 @@ void AVAWorld::InitializeVAWorld()
 		return;
 
 	World = vaWorldCreate();
-	BoundsPosition = GetActorLocation();
 	vaWorldSetUserData(World, this);
 	vaWorldSetOnReverbUpdatedCallback(World, &OnReverbUpdatedTrampoline);
 
@@ -906,7 +902,7 @@ static FRotator GetAudioListenerRotation(AVAListener* Listener)
 // Runs on the game thread during vaWorldUpdate, once per completed raytracing pass
 void AVAWorld::OnReverbUpdated()
 {
-	AVAListener* Listener = GetMainListener();
+	AVAListener* Listener = GetCurrentListener();
 	VAEmitter* ListenerVA = Listener ? Listener->GetVAEmitter() : nullptr;
 
 	if (ListenerVA)
@@ -959,6 +955,13 @@ static FRotator GetListenerControlRotation(AVAListener* Listener)
 	return Listener->GetActorRotation();
 }
 
+template<typename TSource>
+static void VANotifyWorldEnded(UWorld* world)
+{
+	for (TActorIterator<TSource> it(world); it; ++it)
+		it->OnAudioWorldEnded();
+}
+
 void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
@@ -970,12 +973,16 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	StopOneShots();
 
+	// Emitter sources stop as they leave the world, while these only find the VAWorld each tick
+	VANotifyWorldEnded<AVASourceLeech>(GetWorld());
+	VANotifyWorldEnded<AVASourceRelative>(GetWorld());
+	VANotifyWorldEnded<AVASourceAmbient>(GetWorld());
+
 	for (UAudioComponent* component : AudioComponentPool)
 		if (IsValid(component))
 			component->DestroyComponent();
 
 	AudioComponentPool.Empty();
-	LoopingWarnedSounds.Empty();
 
 	for (int32 i = 0; i < GroupedEAXPresets.Num(); i++)
 	{
@@ -1026,7 +1033,7 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	// Emitters that end play after this see GetVAWorld() == nullptr and destroy their own handles
 	RegisteredEmitters.Empty();
 	Listeners.Empty();
-	MainListener = nullptr;
+	CurrentListener = nullptr;
 	PendingEventEmitters.Empty();
 
 	// Last, so the emitters still playing free their handles against a destroyed vaWorld and wait for the next VAWorld
@@ -1080,15 +1087,15 @@ void AVAWorld::SyncDebugCamera()
 		}
 		else
 		{
-			AVAListener* mainListener = GetMainListener();
-			VAEmitter* listenerVA = mainListener ? mainListener->GetVAEmitter() : nullptr;
+			AVAListener* currentListener = GetCurrentListener();
+			VAEmitter* listenerVA = currentListener ? currentListener->GetVAEmitter() : nullptr;
 
 			if (!listenerVA)
 				return;
 
 			VAVector listenerPosition = vaEmitterGetPosition(listenerVA);
 			position = VAVectorToFVector(listenerPosition);
-			rotation = GetListenerControlRotation(mainListener);
+			rotation = GetListenerControlRotation(currentListener);
 		}
 
 		UGameViewportClient* gameViewport = GetWorld()->GetGameViewport();
@@ -1111,8 +1118,7 @@ void AVAWorld::Tick(float DeltaTime)
 
 	if (World)
 	{
-		if (BoundsFollow == EVABoundsFollow::Listener)
-			FollowBounds();
+		FollowListener(false);
 
 		SyncDebugCamera();
 		AddSpawnedGeometry();
@@ -1161,7 +1167,7 @@ void AVAWorld::ShowDebugMessages()
 	}
 
 	// Per-target LPF from the main listener, the same filter each source applies to itself
-	if (AVAListener* MessageListener = GetMainListener())
+	if (AVAListener* MessageListener = GetCurrentListener())
 	{
 		VAEmitter* ListenerVA = MessageListener->GetVAEmitter();
 
@@ -1220,7 +1226,7 @@ void AVAWorld::ShowDebugMessages()
 		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedEAX), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped Submixes. Ensure at least one is added"), *VAActorName(this)));
 	}
 
-	if (!GetMainListener())
+	if (!GetCurrentListener())
 		VAShowMessage(VAMessageKey(this, EVAMessageSlot::ListenerStatus), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] There is no main listener. Ensure a VAListener actor is placed and assigned to this world")));
 	
 	if (ActorsWithInvalidMaterials.Num() > 0)
@@ -1324,8 +1330,8 @@ bool AVAWorld::RegisterEmitter(AVAEmitter* emitter)
 	RegisteredEmitters.Add(emitter);
 
 	// If no listener has begun play yet, SetCurrentListener wires this emitter up when one does
-	if (MainListener)
-		MainListener->AddTarget(emitter);
+	if (CurrentListener)
+		CurrentListener->AddTarget(emitter);
 
 	return true;
 }
@@ -1337,7 +1343,7 @@ void AVAWorld::UnregisterEmitter(AVAEmitter* emitter)
 
 bool AVAWorld::RegisterListener(AVAListener* listener)
 {
-	if (!MainListener)
+	if (!CurrentListener)
 	{
 		if (!SetCurrentListener(listener))
 			return false;
@@ -1351,7 +1357,7 @@ bool AVAWorld::RegisterListener(AVAListener* listener)
 	// A listener that begins play with bCurrent enabled takes over, e.g. a spawned player pawn's listener
 	if (listener->IsCurrent())
 	{
-		VA_WARN_NAMED(TEXT("VAListener '%s' has bCurrent enabled, so it replaced '%s' as the current listener. Disable bCurrent on listeners that shouldn't take over when they begin play, and call MakeCurrent() on the one that should be used."), *VAActorName(listener), *VAActorName(MainListener));
+		VA_WARN_NAMED(TEXT("VAListener '%s' has bCurrent enabled, so it replaced '%s' as the current listener. Disable bCurrent on listeners that shouldn't take over when they begin play, and call MakeCurrent() on the one that should be used."), *VAActorName(listener), *VAActorName(CurrentListener));
 		SetCurrentListener(listener);
 	}
 
@@ -1362,7 +1368,7 @@ void AVAWorld::UnregisterListener(AVAListener* listener)
 {
 	Listeners.Remove(listener);
 
-	if (MainListener != listener)
+	if (CurrentListener != listener)
 		return;
 
 	if (Listeners.Num() > 0)
@@ -1372,25 +1378,25 @@ void AVAWorld::UnregisterListener(AVAListener* listener)
 	}
 
 	// Last listener in this world, so it keeps the shared handle and releases it in EndPlay
-	MainListener = nullptr;
+	CurrentListener = nullptr;
 }
 
 bool AVAWorld::SetCurrentListener(AVAListener* listener)
 {
-	if (MainListener == listener)
+	if (CurrentListener == listener)
 		return true;
 
-	AVAListener* previous = MainListener;
+	AVAListener* previous = CurrentListener;
 	VAEmitter* sharedHandle = previous ? previous->GetVAEmitter() : nullptr;
 
 	if (previous)
 		previous->Deactivate();
 
-	MainListener = listener;
+	CurrentListener = listener;
 
 	if (!listener->Activate(sharedHandle))
 	{
-		MainListener = nullptr;
+		CurrentListener = nullptr;
 		return false;
 	}
 
@@ -1399,15 +1405,14 @@ bool AVAWorld::SetCurrentListener(AVAListener* listener)
 		WirePendingTargets();
 
 	// A new current listener gets centred bounds whatever BoundsUpdateDistance is
-	if (World && BoundsFollow == EVABoundsFollow::Listener)
-		PlaceBounds();
+	FollowListener(true);
 
 	return true;
 }
 
 void AVAWorld::ReleaseCurrentListener(AVAListener* listener)
 {
-	if (MainListener != listener)
+	if (CurrentListener != listener)
 	{
 		listener->Deactivate();
 		return;
@@ -1428,19 +1433,19 @@ void AVAWorld::ReleaseCurrentListener(AVAListener* listener)
 
 void AVAWorld::WirePendingTargets()
 {
-	if (!MainListener)
+	if (!CurrentListener)
 		return;
 
 	for (AVAEmitter* emitter : RegisteredEmitters)
 	{
 		if (emitter->GetVAEmitter() && emitter->IsListenerTarget())
-			MainListener->AddTarget(emitter);
+			CurrentListener->AddTarget(emitter);
 	}
 
 	for (const FVAOneShot& oneShot : OneShots)
 	{
 		if (oneShot.Handle && !oneShot.HeldMuffling.bSuspended)
-			MainListener->AddTarget(oneShot.Handle, oneShot.Name);
+			CurrentListener->AddTarget(oneShot.Handle, oneShot.Name);
 	}
 }
 
@@ -1488,12 +1493,6 @@ int32 AVAWorld::GetTotalOrphanedEmitterCount()
 
 void AVAWorld::ExportWorld()
 {
-	if (!World)
-	{
-		VA_WARN_NAMED(TEXT("Cannot export world (press Play first)"));
-		return;
-	}
-
 	ExportWorldToPath(TEXT("vaudio_export.va"));
 }
 
@@ -1645,12 +1644,32 @@ void AVAWorld::SetMaterials(const TArray<UVAMaterialBase*>& newMaterials)
 
 int32 AVAWorld::GetCustomMaterialId(const UVACustomMaterial* material) const
 {
-	// IDs are only assigned during play, but the bake needs to know what's matched before it
-	if (!World)
-		return material && Materials.Contains(material) ? FirstCustomMaterialId : 0;
+	if (World)
+	{
+		const int32* materialId = CustomMaterialIds.Find(material);
+		return materialId ? *materialId : 0;
+	}
 
-	const int32* materialId = CustomMaterialIds.Find(material);
-	return materialId ? *materialId : 0;
+	// Before play, the ID SyncMaterials will assign at BeginPlay: 1000 and up, in Materials order, skipping duplicates
+	if (!material)
+		return 0;
+
+	TArray<const UVACustomMaterial*> assigned;
+
+	for (const UVAMaterialBase* listed : Materials)
+	{
+		const UVACustomMaterial* customMaterial = Cast<UVACustomMaterial>(listed);
+
+		if (!customMaterial || assigned.Contains(customMaterial))
+			continue;
+
+		if (customMaterial == material)
+			return FirstCustomMaterialId + assigned.Num();
+
+		assigned.Add(customMaterial);
+	}
+
+	return 0;
 }
 
 bool AVAWorld::HasMaterial(const UVAMaterialBase* material) const

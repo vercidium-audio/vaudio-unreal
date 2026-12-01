@@ -236,7 +236,7 @@ AVAWorld::PlaySoundRelative(this, FootstepSound, Volume, Pitch);
 #### Notes
 
 - `PlaySoundLeech` and `PlaySoundRelative` do nothing if there's no audio device. `PlaySoundAtLocation` is still raytraced without one, but isn't heard.
-- The `Play*` functions can't be stopped individually, so a looping sound would play forever. The Output Log warns once per sound and still plays it. Use `SpawnSoundAtLocation`, a `VASourceLeech` or a `VASourceRelative` for looping sounds instead, as they can be stopped.
+- The `Play*` functions can't be stopped individually, so they reject a looping sound with an error and don't play it. Use `SpawnSoundAtLocation`, a `VASourceLeech` or a `VASourceRelative` for looping sounds instead, as they can be stopped.
 - `StopOneShots()` on the `VAWorld` stops every sound started by the `Play*` functions.
 - The `Play*` functions reuse their audio components. `MaxPooledAudioComponents` on the `VAWorld` (default 64) is how many idle components are kept for reuse. Raise it if more sounds than that regularly overlap.
 - `AttenuationSettings` can also be set on a placed `VASource`.
@@ -321,7 +321,7 @@ Call `SyncPrimitive(Actor)` on the `VAWorld` after:
 - adding instances to an instanced static mesh
 - sculpting a landscape during play
 
-In C++, `AVAWorld::GetMeshTriangles(MeshComponent, OutVertices, OutTriangleMaterials)` returns the mesh-space triangles a component's render triangles are raytraced with, and the SDK material of each triangle (ignored slots are left out), e.g. to check which material each slot got.
+In C++, `AVAWorld::GetMeshRenderTriangles(MeshComponent, OutVertices, OutTriangleMaterials)` returns the mesh-space triangles a component's render triangles are raytraced with, and the SDK material of each triangle (ignored slots are left out), e.g. to check which material each slot got.
 
 #### Materials
 
@@ -404,11 +404,13 @@ Only the box at the `VAWorld`'s location (its minimum corner) with size `BoundsS
 
 In the editor, select the VAWorld to show a handle in the middle of each face of the box. Click one and drag the translate widget to move that face, while the opposite face stays put.
 
-`BoundsFollow` decides what the box does during play:
-- `None` (default): a fixed box, for levels that fit inside one box. It still follows the `VAWorld` actor if you move it.
-- `Listener`: the box is centred on the current `VAListener`. Use this with World Partition, and set `BoundsSize` to cover the area that's loaded around the player, e.g. twice the runtime grid's loading range. The actor's location only places the box in the editor, and until a listener begins play.
+The `VAWorld` actor's location is always the box's minimum corner, and moving the actor moves the box straight away. So a custom follow script can just move the `VAWorld`. Moving the box is expensive, so a script should move it in steps rather than every frame.
 
-Moving the bounds is expensive, so the box only moves once the listener (or the `VAWorld` actor) is `BoundsUpdateDistance` away (100 m by default). With `BoundsFollow = Listener`, `BoundsSize` is clamped to at least twice `BoundsUpdateDistance` on every axis, so the listener can't walk out of the box before it recentres. `SetBoundsFollow`, `SetBoundsSize` and `SetBoundsUpdateDistance` change these during play.
+`BoundsFollow` decides what the box does during play:
+- `None` (default): a fixed box, for levels that fit inside one box, or one moved by your own script.
+- `Listener`: the `VAWorld` moves itself to centre the box on the current `VAListener`. Use this with World Partition, and set `BoundsSize` to cover the area that's loaded around the player, e.g. twice the runtime grid's loading range.
+
+With `BoundsFollow = Listener`, the `VAWorld` only moves once the listener is `BoundsUpdateDistance` away from the box's centre (100 m by default), and straight away when the current listener changes. `BoundsSize` is clamped to at least twice `BoundsUpdateDistance` on every axis, `BoundsSize` is clamped to at least twice `BoundsUpdateDistance` on every axis, so the listener can't walk out of the box before it recentres. `SetBoundsFollow`, `SetBoundsSize` and `SetBoundsUpdateDistance` change these during play.
 
 #### Sources outside the world bounds
 
@@ -417,7 +419,7 @@ Sources that are loaded but outside the box aren't raytraced. `bEmittersOutsideT
 When it's off, they play clearly with no muffling or reverb, and get their reverb back once they're inside again.
 
 When it's on (default), they're fully muffled, and:
-- A sound that doesn't loop isn't started outside the box. `PlaySoundAtLocation`, `PlaySoundLeech` and the `Spawn*` functions log a warning and create nothing (`Spawn*` return null), and a looping `Play*` is dropped the same way. A `VASource` or `VASourceLeech` that doesn't loop returns false from `Play()` with a warning, and isn't retried once it's inside (with `bAutoDestroy`, it's destroyed).
+- A sound that doesn't loop isn't started outside the box. `PlaySoundAtLocation`, `PlaySoundLeech` and the `Spawn*` functions log a warning and create nothing (`Spawn*` return null). A `VASource` or `VASourceLeech` that doesn't loop returns false from `Play()` with a warning, and isn't retried once it's inside (with `bAutoDestroy`, it's destroyed).
 - A sound that leaves the box, or that the box moves away from, is stopped that tick, cut off mid-sound. One-shots and sources that don't loop are then finished, and destroyed with `bAutoDestroy`.
 - A looping `VASource` (including a looping `Spawn*` one-shot) or `VASourceLeech`, and an open stream source, wait outside the box and play again from the start once they're back inside. `Stop()` cancels that wait, and a stream whose sound stopped for any other reason isn't restarted.
 - `IsSilencedByBounds` on an emitter or the `VAWorld` returns whether this applies. An emitter with `bClampPosition` on (the default for `VAEmitter`, but not for sources) is raytraced from the nearest point inside the box, so it's never silenced, and neither are leeches of it.
@@ -426,8 +428,10 @@ When it's on (default), they're fully muffled, and:
 
 If the `VAWorld` is destroyed or streams out while other actors stay loaded, they stop raytracing and wait. When another `VAWorld` begins play they join it, and their geometry is added again.
 
-Their sounds stop when the `VAWorld` ends play:
-- A `VASource` with `bAutoPlay` plays again once it rejoins. With `bAutoDestroy`, it only plays again if its sound loops, otherwise it's destroyed.
+Every source's sound stops when the `VAWorld` ends play, including `VASourceLeech`, `VASourceRelative` and `VASourceAmbient`:
+- A looping sound plays again from the start once the next `VAWorld` is ready.
+- A sound that doesn't loop has finished, so its source is destroyed with `bAutoDestroy`.
+- A `Play()` (or `bAutoPlay`) that was still waiting keeps waiting, and plays once the next `VAWorld` is ready.
 - A stream source's stream is closed, so call `OpenStream` again (and `OpenCapture` + `StartCapture` on a `VAInputStreamSource`).
 
 ## References

@@ -32,7 +32,7 @@ void AVASourceRelative::BeginPlay()
 	{
 		if (!SourceSounds[i])
 		{
-			VA_WARN_NAMED(TEXT("Cannot play as it has a null sound assigned to index %d%s of SourceSounds"), i, VANeverDestroyedSuffix(bAutoDestroy));
+			VA_WARN_NAMED(TEXT("Cannot play as it has a null sound assigned to index %d of SourceSounds%s"), i, VANeverDestroyedSuffix(bAutoDestroy));
 			SetActorTickEnabled(false);
 			return;
 		}
@@ -120,6 +120,11 @@ void AVASourceRelative::Stop()
 	Playback.Stop();
 }
 
+void AVASourceRelative::OnAudioWorldEnded()
+{
+	VAStopForWorldEnd(Playback, bPlayPending, bPlayAttempted, PendingStartTime);
+}
+
 void AVASourceRelative::UpdatePlayback()
 {
 	Playback.SetVolumeMultiplier(VolumeMultiplier);
@@ -129,14 +134,15 @@ void AVASourceRelative::UpdatePlayback()
 	AVAWorld* audioWorld = AVAWorld::Find(this);
 
 	// Silence dry path if reverbOnly is enabled
-	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(audioWorld, bReverbOnly));
+	if (audioWorld)
+		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 
 	ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener);
 }
 
 void AVASourceRelative::ApplyListenerReverbSend(FVASourcePlayback& playback, const AVAWorld* audioWorld, const UObject* reporter, TWeakObjectPtr<AVAListener>& warnedListener, float sendLevel)
 {
-	AVAListener* listener = audioWorld ? audioWorld->GetMainListener() : nullptr;
+	AVAListener* listener = audioWorld ? audioWorld->GetCurrentListener() : nullptr;
 
 	// Keep the current send while there's no current listener, e.g. while the listener is switching
 	if (!listener)

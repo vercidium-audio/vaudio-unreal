@@ -63,7 +63,7 @@ void FVAWorldBoundsVisualizer::DrawVisualization(const UActorComponent* Componen
 {
 	const AVAWorld* world = Component ? Cast<AVAWorld>(Component->GetOwner()) : nullptr;
 
-	// During play the bounds can sit away from the actor (BoundsUpdateDistance, BoundsFollow), so they're only edited in the editor world
+	// During play the VAWorld may move itself to follow the listener, so the bounds are only edited in the editor world
 	if (!world || !Component->GetWorld() || Component->GetWorld()->IsGameWorld())
 		return;
 

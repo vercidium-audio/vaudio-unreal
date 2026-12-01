@@ -35,7 +35,9 @@ void AVARaytracedSource::UpdatePlayback()
 	// Set every tick, as Blueprints and C++ write these UPROPERTYs directly, and IsReverbOnly also follows the VAWorld's setting. Each setter returns early if the value is the same
 	Playback.SetVolumeMultiplier(VolumeMultiplier);
 	Playback.SetPitchMultiplier(PitchMultiplier);
-	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(GetAudioWorld(), bReverbOnly));
+
+	if (AVAWorld* audioWorld = GetAudioWorld())
+		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 
 	ApplyResultsToPlayback(Playback);
 }
