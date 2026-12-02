@@ -378,7 +378,7 @@ static AVASource* VASpawnOneShot(const TCHAR* function, UWorld* world, USoundBas
 	source->MaxVolume = settings.MaxVolume;
 	source->MaxEchogramTime = settings.MaxEchogramTime;
 	source->EchogramGranularity = settings.EchogramGranularity;
-	source->bAffectsGroupedEAX = settings.bAffectsGroupedEAX;
+	source->bAffectsGroupedReverb = settings.bAffectsGroupedReverb;
 	source->bKeepReverbTailAlive = settings.bKeepReverbTailAlive;
 	source->bUseListenerReverb = settings.bUseListenerReverb;
 
@@ -491,7 +491,22 @@ void AVAWorld::PlaySoundRelative(const UObject* WorldContextObject, USoundBase* 
 	audioWorld->StartRelativeOneShot(Sound, VolumeMultiplier, PitchMultiplier);
 }
 
-void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings)
+static FVector VALeechLocation(const AVAEmitter* emitter, EVALeechLocation locationType, const FVector& location)
+{
+	switch (locationType)
+	{
+		case EVALeechLocation::LocalOffset:
+			return emitter->GetActorTransform().TransformPosition(location);
+
+		case EVALeechLocation::WorldPosition:
+			return location;
+
+		default:
+			return emitter->GetActorLocation();
+	}
+}
+
+void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType, FVector Location, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings)
 {
 	if (!Sound || !IsValid(Emitter))
 	{
@@ -517,7 +532,7 @@ void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float Volu
 	if (VARejectLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech")))
 		return;
 
-	audioWorld->StartLeechOneShot(Sound, Emitter, VolumeMultiplier, PitchMultiplier, AttenuationSettings);
+	audioWorld->StartLeechOneShot(Sound, Emitter, VALeechLocation(Emitter, LocationType, Location), VolumeMultiplier, PitchMultiplier, AttenuationSettings);
 }
 
 // Mirrors FAudioDevice::CreateComponent, which doesn't create short sounds that start out of range of every listener
@@ -578,9 +593,14 @@ UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAtte
 	component->AttenuationSettings = attenuation;
 	component->SubtitlePriority = sound->GetSubtitlePriority();
 
-	// Keeps playing where it was if the emitter is destroyed
+	// Keeps playing where it was if the emitter is destroyed. Snapping takes the parent's rotation, then the location moves it off the parent, e.g. a leech's LocalOffset or WorldPosition
 	if (attachParent)
+	{
 		component->AttachToComponent(attachParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+
+		if (location)
+			component->SetWorldLocation(*location);
+	}
 	else if (location)
 		component->SetWorldLocationAndRotation(*location, FRotator::ZeroRotator);
 
@@ -623,11 +643,10 @@ void AVAWorld::StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, f
 	WaitToPlayOneShot(oneShot, component);
 }
 
-void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation)
+void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation)
 {
-	const FVector location = emitter->GetActorLocation();
-
-	if (!VACanStartOneShot(this, TEXT("PlaySoundLeech"), sound, location, emitter->bClampPosition, false))
+	// The bounds apply to the emitter, as it's what's raytraced, while the audibility check uses where the sound plays
+	if (!VACanStartOneShot(this, TEXT("PlaySoundLeech"), sound, emitter->GetActorLocation(), emitter->bClampPosition, false))
 		return;
 
 	UAudioComponent* component = AcquireOneShotComponent(sound, attenuation, &location, emitter->GetRootComponent());
@@ -673,7 +692,7 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 	oneShot.Handle = handle;
 	oneShot.Location = location;
 	oneShot.Name = name;
-	oneShot.bAffectsGroupedEAX = settings.bAffectsGroupedEAX;
+	oneShot.bAffectsGroupedReverb = settings.bAffectsGroupedReverb;
 	oneShot.bUseListenerReverb = settings.bUseListenerReverb;
 	oneShot.bRaytraceOnce = settings.bRaytraceOnce;
 
@@ -710,7 +729,7 @@ bool AVAWorld::IsOneShotReady(const FVAOneShot& oneShot) const
 		return VAIsListenerReverbReady(this);
 
 	if (oneShot.Handle)
-		return VAIsHandleReadyToPlay(oneShot.Handle, this, oneShot.HeldMuffling, oneShot.bAffectsGroupedEAX ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1, oneShot.bUseListenerReverb);
+		return VAIsHandleReadyToPlay(oneShot.Handle, this, oneShot.HeldMuffling, oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1, oneShot.bUseListenerReverb);
 
 	AVAEmitter* emitter = oneShot.Emitter.Get();
 	return emitter && emitter->IsReadyToPlay();
@@ -734,7 +753,7 @@ void AVAWorld::ApplyOneShotResults(FVAOneShot& oneShot)
 	}
 	else if (oneShot.Handle)
 	{
-		const int32 groupedEAXIndex = oneShot.bAffectsGroupedEAX ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1;
+		const int32 groupedEAXIndex = oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1;
 		VAApplyHandleResults(oneShot.Playback, oneShot.Handle, this, oneShot.HeldMuffling, groupedEAXIndex, oneShot.bUseListenerReverb, this);
 	}
 	// A leech keeps its emitter's last results once the emitter is destroyed

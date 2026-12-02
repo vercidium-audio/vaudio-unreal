@@ -10,7 +10,7 @@ extern "C" {
 AVARaytracedSource::AVARaytracedSource()
 {
 	// Set defaults
-	bAffectsGroupedEAX = true;
+	bAffectsGroupedReverb = true;
 	bClampPosition = false;
 }
 

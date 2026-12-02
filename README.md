@@ -157,7 +157,7 @@ Every source is muffled relative to the current listener automatically. Sounds s
 - **VAVisualisation** (`UVAVisualisation`) is a component that renders dots where rays bounce, with an `OnVisualisationDataReceived` event that has the position and normal of each bounce. Must be attached to a `VAListener`, `VASource` or `VAEmitter`
 
 Useful emitter properties, shared by the listener and the raytraced sources:
-- `bAffectsGroupedEAX`: this emitter's reverb is blended into the world's grouped reverbs (on by default for sources). When off, `bUseListenerReverb` chooses between the listener's reverb and none.
+- `bAffectsGroupedReverb`: this emitter's reverb is blended into the world's grouped reverbs (on by default for sources). When off, `bUseListenerReverb` chooses between the listener's reverb and none.
 - `bRaytraceOnce`: stop raytracing once the first results are in, for short sounds. The emitter keeps its reverb, ambience and muffling for the rest of its lifetime, so its muffling doesn't change as the listener moves.
 - `SetSuspended`: stop raytracing on demand, and start again later, e.g. for a sound that's paused or too far away. Its reverb, ambience and muffling don't update while suspended, even if it or the listener moves.
 - `bKeepReverbTailAlive`: keep contributing to the reverb after the actor is destroyed, until its reverb tail has faded away.
@@ -218,11 +218,15 @@ AVASource* attached = AVAWorld::SpawnSoundAttached(Sound, AttachComp, AttachBone
 For frequent sounds on a character, like an enemy's footsteps or gunshots, put one `VAEmitter` on each enemy and play all of its sounds through it with `AVAWorld::PlaySoundLeech`. The sound is attached to the `VAEmitter` and uses its muffling and reverb instead of casting its own rays, so hundreds of sounds a second cost no more than the one emitter:
 
 ```cpp
-AVAWorld::PlaySoundLeech(GunshotSound, EnemyEmitter, Volume, Pitch, AttenuationSettings);
+AVAWorld::PlaySoundLeech(GunshotSound, EnemyEmitter, EVALeechLocation::EmitterPosition, FVector::ZeroVector, Volume, Pitch, AttenuationSettings);
+
+// Plays elsewhere in the room, still with the emitter's muffling and reverb
+AVAWorld::PlaySoundLeech(ClinkSound, RoomEmitter, EVALeechLocation::WorldPosition, CupLocation);
 ```
 
+- `LocationType` picks where it plays: `EmitterPosition` (`Location` is ignored), `LocalOffset` (`Location` is an offset in the emitter's local space) or `WorldPosition` (`Location` is a world-space position). The muffling and reverb always come from the emitter's position.
 - It plays immediately if the emitter has already been raytraced. Otherwise it waits, and is dropped if the emitter is destroyed first.
-- It follows the emitter, and if the emitter is destroyed mid-sound, it finishes playing where it was.
+- It's attached to the emitter in every mode, so it follows the emitter, and if the emitter is destroyed mid-sound, it finishes playing where it was.
 - A listener can't be leeched, so use `PlaySoundRelative` for the player's own sounds.
 
 #### Relative sounds

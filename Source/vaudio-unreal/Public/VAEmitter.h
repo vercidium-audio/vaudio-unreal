@@ -156,19 +156,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "1"))
 	int32 EchogramGranularity = 100;
 
-	// When true, this emitter's EAX reverb is blended into the world's grouped EAX submixes
+	// When true, this emitter's reverb is blended into the world's grouped reverb submixes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
-	bool bAffectsGroupedEAX = false;
+	bool bAffectsGroupedReverb = false;
 
 	// When true, this emitter is kept alive after being removed from the world while its reverb tail continues to play
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "bAffectsGroupedEAX"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "bAffectsGroupedReverb"))
 	bool bKeepReverbTailAlive = true;
 
 	// When true, grouped EAX reverbs calculate the direction and gain they're heard from relative to this emitter. Listeners enable this
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	bool bHasRelativeReverb = false;
 
-	// When bAffectsGroupedEAX is false, this emitter uses the current listener's ListenerReverbSubmix if this is true, and has no reverb if it's false
+	// When bAffectsGroupedReverb is false, this emitter uses the current listener's ListenerReverbSubmix if this is true, and has no reverb if it's false
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	bool bUseListenerReverb = false;
 
@@ -336,7 +336,7 @@ protected:
 	UPROPERTY(Transient)
 	AVAWorld* AudioWorld = nullptr;
 
-	// Updated every tick while bAffectsGroupedEAX is set
+	// Updated every tick while bAffectsGroupedReverb is set
 	int32 CurrentGroupedEAXIndex = -1;
 
 private:
@@ -385,6 +385,6 @@ private:
 	// Removes the emitter from the world and hands its handle to the world, which destroys it once the SDK has let go of it
 	void ReleaseEmitter();
 
-	// CurrentGroupedEAXIndex, or -1 without bAffectsGroupedEAX
+	// CurrentGroupedEAXIndex, or -1 without bAffectsGroupedReverb
 	int32 GetReverbSendGroupedEAXIndex() const;
 };

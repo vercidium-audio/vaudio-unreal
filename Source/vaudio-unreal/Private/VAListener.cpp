@@ -21,7 +21,7 @@ AVAListener::AVAListener()
 {
 	// Listener defaults. Both are hidden in the Details panel
 	bHasRelativeReverb = true;
-	bAffectsGroupedEAX = false;
+	bAffectsGroupedReverb = false;
 }
 
 // Runs when this listener begins play, whether or not it's current. Properties are pushed by Activate instead

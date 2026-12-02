@@ -1,4 +1,4 @@
-// AI-created
+// Human-reviewed
 
 #pragma once
 
@@ -31,7 +31,7 @@ void VAPushOneShotProperties(VAEmitter* handle, const TSource& source)
 	vaEmitterSetMaxVolume(handle, source.MaxVolume);
 	vaEmitterSetMaxEchogramTime(handle, source.MaxEchogramTime);
 	vaEmitterSetEchogramGranularity(handle, source.EchogramGranularity);
-	vaEmitterSetAffectsGroupedEAX(handle, source.bAffectsGroupedEAX);
+	vaEmitterSetAffectsGroupedEAX(handle, source.bAffectsGroupedReverb);
 	vaEmitterSetKeepReverbTailAlive(handle, source.bKeepReverbTailAlive);
 
 	vaEmitterSetOcclusionEnergyCap(handle, source.OcclusionEnergyCap);

@@ -47,11 +47,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Listener")
 	bool bAutoFollowCamera = true;
 
-	// This submix applies reverb to sounds created by this listener. Its reverb is silent until the listener's first EAX, rather than the engine's default reverb, so VASourceRelative and PlaySoundRelative wait for that EAX before playing
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Listener")
-	USoundSubmix* ListenerReverbSubmix = nullptr;
-
 	// --- Reverb ---
+
+	// This submix applies reverb to sounds created by this listener. Its reverb is silent until the listener's first EAX, rather than the engine's default reverb, so VASourceRelative and PlaySoundRelative wait for that EAX before playing
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
+	USoundSubmix* ListenerReverbSubmix = nullptr;
 
 	// The lower bound of the relative reverb blend range. This affects the directional reverb that is heard by this listener
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0.0", ClampMax = "1.0"))

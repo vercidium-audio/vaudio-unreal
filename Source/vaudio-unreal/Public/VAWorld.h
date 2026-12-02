@@ -446,9 +446,10 @@ public:
 
 	// Play an emitter-relative sound without spawning an actor. Looping sounds are rejected with an error, as one-shots can't be stopped individually.
 	// Plays straight away if the emitter is already raytraced, else it plays when raytracing completes.
+	// LocationType picks where the sound plays (see EVALeechLocation), e.g. one emitter in the middle of a room can play sounds anywhere in it. The muffling and reverb always come from the emitter's position.
 	// Does nothing if the sound or emitter is missing, the emitter is a listener, no VAListener has begun play, the emitter is silenced by world bounds, or there's no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
-	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr);
+	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType = EVALeechLocation::EmitterPosition, FVector Location = FVector::ZeroVector, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr);
 
 	// Get the number of sounds started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech
 	int32 GetOneShotCount() const { return OneShots.Num(); }
@@ -603,7 +604,7 @@ private:
 	void ReleaseOneShotComponent(UAudioComponent* component);
 
 	void StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, float pitchMultiplier);
-	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation);
+	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation);
 	void StartLocationOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings);
 
 	// A new one-shot with the world's dry output state

@@ -239,7 +239,7 @@ void AVAEmitter::DetachFromWorld()
 
 void AVAEmitter::InitializeTypeSpecific()
 {
-	if (bAffectsGroupedEAX && (ReverbRayCount == 0 || ReverbBounceCount == 0))
+	if (bAffectsGroupedReverb && (ReverbRayCount == 0 || ReverbBounceCount == 0))
 	{
 		VA_WARN_NAMED(TEXT("Has affectsGroupedEAX=true, but does not cast reverb rays"));
 	}
@@ -440,7 +440,7 @@ bool AVAEmitter::IsSuspended() const
 
 void AVAEmitter::TickTypeSpecific(float DeltaTime)
 {
-	if (bAffectsGroupedEAX)
+	if (bAffectsGroupedReverb)
 		CurrentGroupedEAXIndex = vaEmitterGetGroupedEAXIndex(Emitter);
 }
 
@@ -569,7 +569,7 @@ void AVAEmitter::GetMufflingFilterResult(bool& bSuccess, float& GainLF, float& G
 
 int32 AVAEmitter::GetReverbSendGroupedEAXIndex() const
 {
-	return bAffectsGroupedEAX ? GetGroupedEAXIndex() : -1;
+	return bAffectsGroupedReverb ? GetGroupedEAXIndex() : -1;
 }
 
 bool AVAEmitter::ResolveReverbSend(USoundSubmix*& OutSubmix, float& OutSendLevel) const

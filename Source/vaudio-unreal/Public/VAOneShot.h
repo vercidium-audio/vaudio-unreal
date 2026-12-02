@@ -12,6 +12,20 @@ class AVAEmitter;
 class UAudioComponent;
 class USoundAttenuation;
 
+// Where AVAWorld::PlaySoundLeech plays its sound. It's attached to the emitter in every mode, so it follows the emitter as it moves, and its muffling and reverb always come from the emitter's position
+UENUM(BlueprintType)
+enum class EVALeechLocation : uint8
+{
+	// Plays at the emitter's position. Location is ignored
+	EmitterPosition,
+
+	// Location is an offset in the emitter's local space, so it rotates with the emitter
+	LocalOffset,
+
+	// Location is a world-space position
+	WorldPosition,
+};
+
 // Settings for a sound played by AVAWorld::PlaySoundAtLocation, SpawnSoundAtLocation or SpawnSoundAttached. Each field sets the AVASource (or, for PlaySoundAtLocation, SDK emitter) property of the same name
 USTRUCT(BlueprintType)
 struct VAUDIOUNREAL_API FVAOneShotSettings
@@ -58,7 +72,7 @@ struct VAUDIOUNREAL_API FVAOneShotSettings
 	int32 EchogramGranularity = 100;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
-	bool bAffectsGroupedEAX = true;
+	bool bAffectsGroupedReverb = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	bool bKeepReverbTailAlive = true;
@@ -119,7 +133,7 @@ struct FVAOneShot
 	bool bPending = false;
 
 	// A location sound's settings that are read every tick
-	bool bAffectsGroupedEAX = false;
+	bool bAffectsGroupedReverb = false;
 	bool bUseListenerReverb = false;
 	bool bRaytraceOnce = true;
 

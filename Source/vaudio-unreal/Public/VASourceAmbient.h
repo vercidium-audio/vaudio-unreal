@@ -50,7 +50,7 @@ public:
 
 	// Reverb type. The send is muffled by the listener's ambient filter's gainLF. TODO - custom LF/HF muffling in Unreal?
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
-	EVAAmbientReverbSend ReverbSend = EVAAmbientReverbSend::None;
+	EVAAmbientReverbSend ReverbSend = EVAAmbientReverbSend::ListenerReverbSubmix;
 
 	// Which reverb submix to use
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "ReverbSend == EVAAmbientReverbSend::Custom", EditConditionHides))
