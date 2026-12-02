@@ -163,7 +163,7 @@ Useful emitter properties, shared by the listener and the raytraced sources:
 - `bKeepReverbTailAlive`: keep contributing to the reverb after the actor is destroyed, until its reverb tail has faded away.
 - `GetMufflingFilterResult`, `GetReverbResult` and `GetAmbientFilterResult` expose the raytraced results to Blueprints.
 
-Reverb is sent before distance attenuation, and the send level is divided by the muffled volume so the reverb hears the unmuffled sound. A grouped reverb's relative gain is applied to its submix's output, so a reverb tail gets quieter as the listener leaves the room. Send levels are capped at 20 for grouped reverb and 1 for the listener's reverb, so a source muffled below that has quieter reverb. Unreal Engine 4.27 caps every send at 1 and scales the sends by the relative gain instead, so a tail that's already ringing keeps its volume there. `GetReverbSendLevel` on a source returns the level actually sent.
+Reverb is sent before distance attenuation, and the send level is divided by the muffled volume so the reverb hears the unmuffled sound. A grouped reverb's relative gain is applied to its submix's output as a volume and a low pass, so a reverb tail gets quieter and more muffled as the listener leaves the room. Send levels are capped at 20 for grouped reverb and 1 for the listener's reverb, so a source muffled below that has quieter reverb. Unreal Engine 4.27 caps every send at 1, so it scales the sends by the relative gain instead and only applies the low pass to the output: a tail that's already ringing gets more muffled there, but keeps its volume. `GetReverbSendLevel` on a source returns the level actually sent.
 
 ### Conversion
 
@@ -240,6 +240,7 @@ AVAWorld::PlaySoundRelative(this, FootstepSound, Volume, Pitch);
 #### Notes
 
 - `PlaySoundLeech` and `PlaySoundRelative` do nothing if there's no audio device. `PlaySoundAtLocation` is still raytraced without one, but isn't heard.
+- Like `UGameplayStatics`, `PlaySoundAtLocation` and `PlaySoundLeech` don't play a sound shorter than `au.SoundDistanceOptimizationLength` (1 second by default) that starts out of range of every listener. Set `bCullWhenOutOfRange` to false to play it anyway, so its reverb can be heard from further away than the sound itself. A `VASource` or `VASourceLeech` always plays it.
 - The `Play*` functions can't be stopped individually, so they reject a looping sound with an error and don't play it. Use `SpawnSoundAtLocation`, a `VASourceLeech` or a `VASourceRelative` for looping sounds instead, as they can be stopped.
 - `StopOneShots()` on the `VAWorld` stops every sound started by the `Play*` functions.
 - The `Play*` functions reuse their audio components. `MaxPooledAudioComponents` on the `VAWorld` (default 64) is how many idle components are kept for reuse. Raise it if more sounds than that regularly overlap.

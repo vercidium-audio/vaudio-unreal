@@ -48,6 +48,10 @@ struct VAUDIOUNREAL_API FVAOneShotSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
 	bool bRaytraceOnce = true;
 
+	// Like UGameplayStatics, a short sound (au.SoundDistanceOptimizationLength) that starts out of range of every listener isn't played. Turn it off to play it anyway, e.g. so its reverb is heard from further away than its dry sound, which needs the Play When Silent virtualization mode. Only used by PlaySoundAtLocation, as a spawned VASource always plays
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
+	bool bCullWhenOutOfRange = true;
+
 	// --- Reverb ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0"))

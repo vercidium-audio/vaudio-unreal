@@ -506,7 +506,7 @@ static FVector VALeechLocation(const AVAEmitter* emitter, EVALeechLocation locat
 	}
 }
 
-void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType, FVector Location, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings)
+void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType, FVector Location, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings, bool bCullWhenOutOfRange)
 {
 	if (!Sound || !IsValid(Emitter))
 	{
@@ -532,7 +532,7 @@ void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLo
 	if (VARejectLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech")))
 		return;
 
-	audioWorld->StartLeechOneShot(Sound, Emitter, VALeechLocation(Emitter, LocationType, Location), VolumeMultiplier, PitchMultiplier, AttenuationSettings);
+	audioWorld->StartLeechOneShot(Sound, Emitter, VALeechLocation(Emitter, LocationType, Location), VolumeMultiplier, PitchMultiplier, AttenuationSettings, bCullWhenOutOfRange);
 }
 
 // Mirrors FAudioDevice::CreateComponent, which doesn't create short sounds that start out of range of every listener
@@ -551,7 +551,7 @@ static bool VAIsAudible(FAudioDevice* audioDevice, UWorld* world, USoundBase* so
 	return audioDevice->SoundIsAudible(sound, world, location, attenuationSettings, maxDistance, focusFactor);
 }
 
-UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, USceneComponent* attachParent)
+UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent)
 {
 	UWorld* world = GetWorld();
 	FAudioDevice* audioDevice = world->GetAudioDeviceRaw();
@@ -560,7 +560,7 @@ UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAtte
 	if (!audioDevice || !world->bAllowAudioPlayback)
 		return nullptr;
 
-	if (location && !VAIsAudible(audioDevice, world, sound, *location, attenuation))
+	if (location && cullWhenOutOfRange && !VAIsAudible(audioDevice, world, sound, *location, attenuation))
 		return nullptr;
 
 	UAudioComponent* component = nullptr;
@@ -632,7 +632,7 @@ void AVAWorld::StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, f
 	if (!VACanStartOneShot(this, TEXT("PlaySoundRelative"), sound, FVector::ZeroVector, false, true))
 		return;
 
-	UAudioComponent* component = AcquireOneShotComponent(sound, nullptr, nullptr);
+	UAudioComponent* component = AcquireOneShotComponent(sound, nullptr, nullptr, false);
 
 	if (!component)
 		return;
@@ -643,13 +643,13 @@ void AVAWorld::StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, f
 	WaitToPlayOneShot(oneShot, component);
 }
 
-void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation)
+void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange)
 {
 	// The bounds apply to the emitter, as it's what's raytraced, while the audibility check uses where the sound plays
 	if (!VACanStartOneShot(this, TEXT("PlaySoundLeech"), sound, emitter->GetActorLocation(), emitter->bClampPosition, false))
 		return;
 
-	UAudioComponent* component = AcquireOneShotComponent(sound, attenuation, &location, emitter->GetRootComponent());
+	UAudioComponent* component = AcquireOneShotComponent(sound, attenuation, &location, cullWhenOutOfRange, emitter->GetRootComponent());
 
 	if (!component)
 		return;
@@ -686,7 +686,7 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 	CurrentListener->AddTarget(handle, name);
 
 	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
-	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location);
+	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange);
 
 	FVAOneShot& oneShot = AddOneShot(settings.VolumeMultiplier, settings.PitchMultiplier);
 	oneShot.Handle = handle;
@@ -965,11 +965,21 @@ void AVAWorld::OnReverbUpdated()
 		if (ListenerVA)
 		{
 			UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(i) ? GroupedEAXPanPresets[i] : nullptr;
-			const float* RelativeGain = vaEAXReverbGetRelativeGain(EAX, ListenerVA);
+			float RelativeGainLF = 0.0f;
+			float RelativeGainHF = 0.0f;
 
-			// The gain is 0 when only suspended or removed emitters are left, so the last one is kept rather than cutting off their tails
-			if (VA_REVERB_GAIN_ON_OUTPUT && PanPreset && RelativeGain && (*RelativeGain > 0.0f || IsGroupedEAXHeard(i)))
-				PanPreset->SetGain(FMath::Clamp(*RelativeGain, 0.0f, 1.0f));
+			// The gains are 0 when only suspended or removed emitters are left, so the last ones are kept rather than cutting off their tails
+			if (PanPreset && vaEAXReverbGetRelativeGains(EAX, ListenerVA, &RelativeGainLF, &RelativeGainHF) && (RelativeGainLF > 0.0f || RelativeGainHF > 0.0f || IsGroupedEAXHeard(i)))
+			{
+				const float GainLF = FMath::Clamp(RelativeGainLF, 0.0f, 1.0f);
+				const float GainHF = FMath::Clamp(RelativeGainHF, 0.0f, 1.0f);
+
+				// 4.27 already sends at gainLF, so only the low pass is left for the output
+				if (VA_REVERB_GAIN_ON_OUTPUT)
+					PanPreset->SetGains(GainLF, GainHF, EAX->hfReference);
+				else
+					PanPreset->SetGains(1.0f, GainLF > 0.0f ? FMath::Min(GainHF / GainLF, 1.0f) : 1.0f, EAX->hfReference);
+			}
 
 			VAVector* Direction = vaEAXReverbGetRelativeDirection(EAX, ListenerVA);
 
@@ -1297,10 +1307,16 @@ float AVAWorld::GetGroupedEAXPan(int32 Index) const
 	return PanPreset ? PanPreset->GetSettings().Pan : 0.0f;
 }
 
-float AVAWorld::GetGroupedEAXGain(int32 Index) const
+float AVAWorld::GetGroupedEAXOutputGainLF(int32 Index) const
 {
 	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
-	return PanPreset ? PanPreset->GetSettings().Gain : 1.0f;
+	return PanPreset ? PanPreset->GetSettings().GainLF : 1.0f;
+}
+
+float AVAWorld::GetGroupedEAXOutputGainHF(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
+	return PanPreset ? PanPreset->GetSettings().GainHF : 1.0f;
 }
 
 bool AVAWorld::AddEmitterToWorld(AVAEmitter* emitter)

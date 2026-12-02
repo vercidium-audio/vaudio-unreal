@@ -224,15 +224,16 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 		// A grouped EAX index is only assigned once this emitter's own reverb rays have completed, so its grouped EAX is guaranteed to be available
 		const VAEAXReverb* EAX = vaWorldGetGroupedEAX(vaWorld)[groupedEAXIndex];
 
-		// Null until this listener has a relative gain. Applied by AVAWorld::OnReverbUpdated with VA_REVERB_GAIN_ON_OUTPUT
-		const float* relativeGain = vaEAXReverbGetRelativeGain(EAX, listener->GetVAEmitter());
+		// False until this listener has relative gains. Applied by AVAWorld::OnReverbUpdated with VA_REVERB_GAIN_ON_OUTPUT
+		float relativeGainLF = 0.0f;
+		float relativeGainHF = 0.0f;
 
-		if (!relativeGain)
+		if (!vaEAXReverbGetRelativeGains(EAX, listener->GetVAEmitter(), &relativeGainLF, &relativeGainHF))
 			return false;
 
 		// Null if the user assigned a null submix to World.groupedEAX[]. A warning is already logged in VAWorld.cpp
 		outSubmix = world->GetGroupedSubmix(groupedEAXIndex);
-		outSendLevel = VA_REVERB_GAIN_ON_OUTPUT ? 1.0f : *relativeGain;
+		outSendLevel = VA_REVERB_GAIN_ON_OUTPUT ? 1.0f : relativeGainLF;
 		return true;
 	}
 

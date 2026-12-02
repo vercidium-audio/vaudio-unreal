@@ -40,14 +40,13 @@ static float PassGainForRT60(float RT60)
 	return FMath::Pow(10.0f, -3.0f * PlatePassSeconds / FMath::Max(RT60, 0.001f));
 }
 
-// One-pole LPF coefficient whose magnitude at Frequency is Ratio (DC gain is always 1)
-static float OnePoleCoefficientForGain(float Ratio, float Frequency)
+float VAOnePoleCoefficientForGain(float Ratio, float Frequency, float SampleRate)
 {
 	if (Ratio >= 1.0f)
 		return 0.0f;
 
 	float r2 = Ratio * Ratio;
-	float cosW = FMath::Cos(2.0f * PI * FMath::Min(Frequency, AssumedSampleRate * 0.49f) / AssumedSampleRate);
+	float cosW = FMath::Cos(2.0f * PI * FMath::Min(Frequency, SampleRate * 0.49f) / SampleRate);
 	float a = 1.0f - r2;
 	float b = 1.0f - r2 * cosW;
 
@@ -63,7 +62,7 @@ FSubmixEffectReverbSettings VAEAXReverbToSubmixSettings(const VAEAXReverb* EAX)
 
 	// The LPF handles HF decaying faster than mid. It can't make HF decay slower, so ratios above 1 are flat
 	float passGain = PassGainForRT60(rt60);
-	float dampening = OnePoleCoefficientForGain(PassGainForRT60(rt60HF) / passGain, EAX->hfReference);
+	float dampening = VAOnePoleCoefficientForGain(PassGainForRT60(rt60HF) / passGain, EAX->hfReference, AssumedSampleRate);
 
 	// (1 - Dampening) also scales the whole tail, so cap it at half the mid decay rate. Long tails then get less HF damping than asked, but keep their mid RT60
 	dampening = FMath::Min(dampening, 1.0f - FMath::Sqrt(passGain));

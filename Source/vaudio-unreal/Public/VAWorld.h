@@ -448,8 +448,9 @@ public:
 	// Plays straight away if the emitter is already raytraced, else it plays when raytracing completes.
 	// LocationType picks where the sound plays (see EVALeechLocation), e.g. one emitter in the middle of a room can play sounds anywhere in it. The muffling and reverb always come from the emitter's position.
 	// Does nothing if the sound or emitter is missing, the emitter is a listener, no VAListener has begun play, the emitter is silenced by world bounds, or there's no audio device.
+	// bCullWhenOutOfRange works like FVAOneShotSettings::bCullWhenOutOfRange.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
-	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType = EVALeechLocation::EmitterPosition, FVector Location = FVector::ZeroVector, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr);
+	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType = EVALeechLocation::EmitterPosition, FVector Location = FVector::ZeroVector, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr, bool bCullWhenOutOfRange = true);
 
 	// Get the number of sounds started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech
 	int32 GetOneShotCount() const { return OneShots.Num(); }
@@ -480,8 +481,9 @@ public:
 	// The pan last pushed to this grouped EAX's submix, from -1 (left) to 1 (right) relative to the player's audio listener
 	float GetGroupedEAXPan(int32 Index) const;
 
-	// The relative gain last pushed to this grouped EAX's submix output, or 1 if it's applied to the sends instead (see VA_REVERB_GAIN_ON_OUTPUT)
-	float GetGroupedEAXGain(int32 Index) const;
+	// The level and low pass last pushed to this grouped EAX's submix output: the relative gainLF and gainHF, or 1 and gainHF / gainLF when the sends are scaled by gainLF instead (see VA_REVERB_GAIN_ON_OUTPUT)
+	float GetGroupedEAXOutputGainLF(int32 Index) const;
+	float GetGroupedEAXOutputGainHF(int32 Index) const;
 	int32 GetGroupedEAXPresetCount() const { return GroupedEAXPresets.Num(); }
 	int32 GetMaximumGroupedEAXCount() const { return GroupedSubmixes.Num(); }
 
@@ -600,14 +602,14 @@ private:
 	UPROPERTY(Transient)
 	TArray<UAudioComponent*> AudioComponentPool;
 
-	// A pooled or new component reset for the sound: 2D with no location, otherwise 3D at the location, attached to attachParent if set. Null with no audio device, or if a short sound starts out of range of every listener
-	UAudioComponent* AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, USceneComponent* attachParent = nullptr);
+	// A pooled or new component reset for the sound: 2D with no location, otherwise 3D at the location, attached to attachParent if set. Null with no audio device, or with cullWhenOutOfRange if a short sound starts out of range of every listener
+	UAudioComponent* AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent = nullptr);
 
 	// Stops it, and keeps it for reuse unless the pool is full
 	void ReleaseOneShotComponent(UAudioComponent* component);
 
 	void StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, float pitchMultiplier);
-	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation);
+	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange);
 	void StartLocationOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings);
 
 	// A new one-shot with the world's dry output state
