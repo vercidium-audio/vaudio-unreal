@@ -145,8 +145,8 @@ bool AVASource::Play(float StartTime)
 		return false;
 	}
 
+	// Don't set the location (yet), so sounds that start out of range are still created, so that we can hear their reverb when we move closer
 	FAudioDevice::FCreateComponentParams Params(GetWorld(), this);
-	Params.SetLocation(GetActorLocation());
 
 	UAudioComponent* component = FAudioDevice::CreateComponent(SourceSound, Params);
 
