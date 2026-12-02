@@ -14,6 +14,10 @@ struct FVASubmixEffectDirectionalPanSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (ClampMin = "-1.0", ClampMax = "1.0"))
 	float Pan = 0.0f;
+
+	// Changes are ramped over one audio block
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Gain = 1.0f;
 };
 
 class FVASubmixEffectDirectionalPan : public FSoundEffectSubmix
@@ -36,6 +40,10 @@ private:
 	// Audio-thread copy of the current pan value, updated from PendingSettings at the start of
 	// OnProcessAudio().
 	float RenderThreadPan = 0.0f;
+
+	// The gain at the end of the last block, and the one the next block ramps to
+	float RenderThreadGain = 1.0f;
+	float TargetGain = 1.0f;
 };
 
 UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent), MinimalAPI)
@@ -51,6 +59,9 @@ public:
 
 	// Convenience wrapper around SetSettings() for the common case of just updating Pan
 	VAUDIOUNREAL_API void SetPan(float NewPan);
+
+	// As SetPan, for Gain
+	VAUDIOUNREAL_API void SetGain(float NewGain);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FVASubmixEffectDirectionalPanSettings Settings;

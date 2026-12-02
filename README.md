@@ -163,7 +163,7 @@ Useful emitter properties, shared by the listener and the raytraced sources:
 - `bKeepReverbTailAlive`: keep contributing to the reverb after the actor is destroyed, until its reverb tail has faded away.
 - `GetMufflingFilterResult`, `GetReverbResult` and `GetAmbientFilterResult` expose the raytraced results to Blueprints.
 
-Reverb is sent before distance attenuation, and the send level is divided by the muffled volume so the reverb hears the unmuffled sound. Unreal caps submix send levels at 1, so a heavily muffled source (its volume below its reverb send level) has quieter reverb than the raytraced result says. `GetReverbSendLevel` on a source returns the level actually sent.
+Reverb is sent before distance attenuation, and the send level is divided by the muffled volume so the reverb hears the unmuffled sound. A grouped reverb's relative gain is applied to its submix's output, so a reverb tail gets quieter as the listener leaves the room. Send levels are capped at 20 for grouped reverb and 1 for the listener's reverb, so a source muffled below that has quieter reverb. Unreal Engine 4.27 caps every send at 1 and scales the sends by the relative gain instead, so a tail that's already ringing keeps its volume there. `GetReverbSendLevel` on a source returns the level actually sent.
 
 ### Conversion
 

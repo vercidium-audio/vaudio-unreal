@@ -224,7 +224,7 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 		// A grouped EAX index is only assigned once this emitter's own reverb rays have completed, so its grouped EAX is guaranteed to be available
 		const VAEAXReverb* EAX = vaWorldGetGroupedEAX(vaWorld)[groupedEAXIndex];
 
-		// Only relative gain is supported. Can't do directional reverb in Unreal :(
+		// Null until this listener has a relative gain. Applied by AVAWorld::OnReverbUpdated with VA_REVERB_GAIN_ON_OUTPUT
 		const float* relativeGain = vaEAXReverbGetRelativeGain(EAX, listener->GetVAEmitter());
 
 		if (!relativeGain)
@@ -232,7 +232,7 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 
 		// Null if the user assigned a null submix to World.groupedEAX[]. A warning is already logged in VAWorld.cpp
 		outSubmix = world->GetGroupedSubmix(groupedEAXIndex);
-		outSendLevel = *relativeGain;
+		outSendLevel = VA_REVERB_GAIN_ON_OUTPUT ? 1.0f : *relativeGain;
 		return true;
 	}
 
@@ -256,5 +256,5 @@ void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const 
 
 	// Set after the filter, as the send level is compensated by gainLF
 	if (VAResolveReverbSend(handle, world, groupedEAXIndex, useListenerReverb, logContext, submix, sendLevel))
-		playback.SetReverbSend(submix, sendLevel);
+		playback.SetReverbSend(submix, sendLevel, groupedEAXIndex >= 0 ? VA_MAX_GROUPED_REVERB_SEND_LEVEL : 1.0f);
 }

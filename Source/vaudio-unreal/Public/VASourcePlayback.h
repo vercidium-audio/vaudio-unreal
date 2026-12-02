@@ -59,7 +59,7 @@ struct VAUDIOUNREAL_API FVASourcePlayback
 	void SetLocation(const FVector& Location);
 
 	// Silences the old submix when it changes. The level is divided by the filter's gainLF, see VACompensateReverbSendLevel
-	void SetReverbSend(USoundSubmix* Submix, float SendLevel);
+	void SetReverbSend(USoundSubmix* Submix, float SendLevel, float MaxSendLevel = 1.0f);
 
 	const FVASourceFilter& GetFilter() const { return Filter; }
 	USoundSubmix* GetReverbSubmix() const { return ReverbSubmix; }

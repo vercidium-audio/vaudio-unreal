@@ -97,7 +97,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	FVector GetVAPosition() const;
 
-	// Mirrors Godot's VAWorld::get_reverb_effect: the grouped EAX submix at its relative gain, else the listener's ListenerReverbSubmix (bUseListenerReverb), else null. Returns false to keep the current send, e.g. while the listener is switching
+	// Mirrors Godot's VAWorld::get_reverb_effect: the grouped EAX submix (at full level, or its relative gain on 4.27, see VA_REVERB_GAIN_ON_OUTPUT), else the listener's ListenerReverbSubmix (bUseListenerReverb), else null. Returns false to keep the current send, e.g. while the listener is switching
 	bool ResolveReverbSend(USoundSubmix*& OutSubmix, float& OutSendLevel) const;
 
 	// Pushes the muffling filter, then the reverb send, to playback. The last result is kept while either is unavailable

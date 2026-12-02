@@ -479,6 +479,9 @@ public:
 
 	// The pan last pushed to this grouped EAX's submix, from -1 (left) to 1 (right) relative to the player's audio listener
 	float GetGroupedEAXPan(int32 Index) const;
+
+	// The relative gain last pushed to this grouped EAX's submix output, or 1 if it's applied to the sends instead (see VA_REVERB_GAIN_ON_OUTPUT)
+	float GetGroupedEAXGain(int32 Index) const;
 	int32 GetGroupedEAXPresetCount() const { return GroupedEAXPresets.Num(); }
 	int32 GetMaximumGroupedEAXCount() const { return GroupedSubmixes.Num(); }
 
@@ -656,6 +659,9 @@ private:
 	void ShowDebugMessages();
 	// Pushes the listener and grouped EAX reverb to their submixes
 	void OnReverbUpdated();
+
+	// Whether the listener is raytracing anything in this grouped EAX, i.e. not only suspended or removed emitters
+	bool IsGroupedEAXHeard(int32 index) const;
 
 	void OnLevelAddedToWorld(ULevel* level, UWorld* world);
 	void OnActorSpawned(AActor* actor);

@@ -231,7 +231,7 @@ void FVASourcePlayback::SetLocation(const FVector& Location)
 			component->SetWorldLocationAndRotation(Location, FRotator::ZeroRotator);
 }
 
-void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel)
+void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel, float MaxSendLevel)
 {
 	// Silence the old submix when moving to a new one
 	if (ReverbSubmix && ReverbSubmix != Submix)
@@ -242,7 +242,7 @@ void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel)
 	}
 
 	ReverbSubmix = Submix;
-	ReverbSendLevel = Filter.CompensateReverbSendLevel(SendLevel);
+	ReverbSendLevel = Filter.CompensateReverbSendLevel(SendLevel, MaxSendLevel);
 
 	if (!ReverbSubmix)
 		return;

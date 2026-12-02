@@ -918,6 +918,24 @@ static FRotator GetAudioListenerRotation(AVAListener* Listener)
 	return Listener->GetActorRotation();
 }
 
+bool AVAWorld::IsGroupedEAXHeard(int32 index) const
+{
+	auto isHeard = [this, index](VAEmitter* handle)
+	{
+		return handle && vaEmitterGetGroupedEAXIndex(handle) == index && VAGetListenerMuffling(handle, this);
+	};
+
+	for (const AVAEmitter* emitter : RegisteredEmitters)
+		if (isHeard(emitter->GetVAEmitter()))
+			return true;
+
+	for (const FVAOneShot& oneShot : OneShots)
+		if (isHeard(oneShot.Handle))
+			return true;
+
+	return false;
+}
+
 // Runs on the game thread during vaWorldUpdate, once per completed raytracing pass
 void AVAWorld::OnReverbUpdated()
 {
@@ -946,6 +964,13 @@ void AVAWorld::OnReverbUpdated()
 
 		if (ListenerVA)
 		{
+			UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(i) ? GroupedEAXPanPresets[i] : nullptr;
+			const float* RelativeGain = vaEAXReverbGetRelativeGain(EAX, ListenerVA);
+
+			// The gain is 0 when only suspended or removed emitters are left, so the last one is kept rather than cutting off their tails
+			if (VA_REVERB_GAIN_ON_OUTPUT && PanPreset && RelativeGain && (*RelativeGain > 0.0f || IsGroupedEAXHeard(i)))
+				PanPreset->SetGain(FMath::Clamp(*RelativeGain, 0.0f, 1.0f));
+
 			VAVector* Direction = vaEAXReverbGetRelativeDirection(EAX, ListenerVA);
 
 			if (Direction)
@@ -955,7 +980,7 @@ void AVAWorld::OnReverbUpdated()
 				vaWorldCalculateListenerRelativePan(World, *Direction, FMath::DegreesToRadians(ListenerRotation.Pitch), FMath::DegreesToRadians(ListenerRotation.Yaw), &panVector);
 				float pan = FMath::Clamp((float)panVector.x, -1.0f, 1.0f);
 
-				if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(i) ? GroupedEAXPanPresets[i] : nullptr)
+				if (PanPreset)
 					PanPreset->SetPan(pan);
 			}
 		}
@@ -1270,6 +1295,12 @@ float AVAWorld::GetGroupedEAXPan(int32 Index) const
 {
 	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
 	return PanPreset ? PanPreset->GetSettings().Pan : 0.0f;
+}
+
+float AVAWorld::GetGroupedEAXGain(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
+	return PanPreset ? PanPreset->GetSettings().Gain : 1.0f;
 }
 
 bool AVAWorld::AddEmitterToWorld(AVAEmitter* emitter)

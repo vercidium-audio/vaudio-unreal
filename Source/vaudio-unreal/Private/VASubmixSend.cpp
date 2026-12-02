@@ -42,6 +42,11 @@ void VASetReverbSend(UAudioComponent* Component, USoundSubmix* Submix, float Sen
 	SubmixSendInfo.SendLevelControlMethod = ESendLevelControlMethod::Manual;
 	SubmixSendInfo.SendStage = ESubmixSendStage::PreDistanceAttenuation;
 
+#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+	// The level is capped in VACompensateReverbSendLevel
+	SubmixSendInfo.DisableManualSendClamp = true;
+#endif
+
 	VASendToActiveSounds(AudioDevice, Component->GetAudioComponentID(), [SubmixSendInfo](FActiveSound& ActiveSound)
 	{
 		ActiveSound.SetSubmixSend(SubmixSendInfo);
