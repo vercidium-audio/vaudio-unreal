@@ -697,8 +697,8 @@ private:
 	// The render triangles' key, or false if every slot is ignored
 	static bool MakeRenderMeshKey(UStaticMesh* staticMesh, const FVAPrimitiveSettings& settings, FVAMeshKey& outKey);
 
-	// readVertices is only called when no placement of this mesh exists yet. It fills the triangle list in mesh space and optionally one SDK material per triangle (empty for none), or returns false if there is none
-	bool AddMeshPrimitive(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission);
+	// geometryKey identifies the triangles, and the permeation material from settings is added to it. readVertices is only called when no placement of this mesh exists yet. It fills the triangle list in mesh space and optionally one SDK material per triangle (empty for none), or returns false if there is none
+	bool AddMeshPrimitive(const FVAMeshKey& geometryKey, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission);
 	
 	bool PassesCollisionFilter(const UPrimitiveComponent* component) const;
 

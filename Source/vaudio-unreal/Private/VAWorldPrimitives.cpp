@@ -1270,6 +1270,12 @@ VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TAr
 		return nullptr;
 	}
 
+	// Checked against the world's materials when a primitive using it is added
+	result = vaMeshSetPermeationMaterial(mesh, (VAMaterialType)key.PermeationMaterial);
+
+	if (result != VA_SUCCESS && result != VA_UNCHANGED)
+		VA_ERROR_NAMED_RESULT(result, TEXT("Failed to set the permeation material of the mesh for '%s' on '%s'."), *meshComponent->GetName(), *VAActorName(meshComponent->GetOwner()));
+
 	SharedMeshes.Add(key, FVASharedMesh{ mesh, 1, vaVertices.Num() / 3 });
 	return mesh;
 }
@@ -1290,8 +1296,12 @@ void AVAWorld::ReleaseSharedMesh(const FVAMeshKey& key)
 	SharedMeshes.Remove(key);
 }
 
-bool AVAWorld::AddMeshPrimitive(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission)
+bool AVAWorld::AddMeshPrimitive(const FVAMeshKey& geometryKey, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission)
 {
+	// Placements with different permeation materials can't share a mesh
+	FVAMeshKey key = geometryKey;
+	key.PermeationMaterial = settings.PermeationMaterialID;
+
 	VAMesh* sharedMesh = AcquireSharedMesh(key, readVertices, meshComponent);
 
 	if (!sharedMesh)
@@ -1311,20 +1321,6 @@ bool AVAWorld::AddMeshPrimitive(const FVAMeshKey& key, TFunctionRef<bool(TArray<
 	}
 
 	vaMeshPrimitiveSetUseFlatTransmission(mesh, useFlatTransmission);
-
-	// Checked against the world's materials when the primitive is added
-	result = vaMeshPrimitiveSetPermeationMaterial(mesh, (VAMaterialType)settings.PermeationMaterialID);
-
-	switch (result)
-	{
-		case VA_SUCCESS:
-		case VA_UNCHANGED:
-			break;
-
-		default:
-			VA_ERROR_NAMED_RESULT(result, TEXT("Failed to set the permeation material of the mesh primitive for '%s' on '%s'."), *meshComponent->GetName(), *VAActorName(meshComponent->GetOwner()));
-			break;
-	}
 
 	FVAPrimitiveBinding binding;
 	binding.Component = meshComponent;

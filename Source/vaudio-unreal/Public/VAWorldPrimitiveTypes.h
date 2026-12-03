@@ -36,11 +36,14 @@ struct FVAMeshKey
 	// The render triangles' SDK material per material slot: 0 (Air) for slots that use the primitive's material, INDEX_NONE for ignored slots. Empty for convex hulls
 	TArray<int32> SlotMaterials;
 
-	bool operator==(const FVAMeshKey& other) const { return Mesh == other.Mesh && LOD == other.LOD && ConvexIndex == other.ConvexIndex && SlotMaterials == other.SlotMaterials; }
+	// The mesh's permeation material, as the SDK sets it per mesh rather than per primitive. 0 (Air) uses the primitive's material
+	int32 PermeationMaterial = 0;
+
+	bool operator==(const FVAMeshKey& other) const { return Mesh == other.Mesh && LOD == other.LOD && ConvexIndex == other.ConvexIndex && SlotMaterials == other.SlotMaterials && PermeationMaterial == other.PermeationMaterial; }
 
 	friend uint32 GetTypeHash(const FVAMeshKey& key)
 	{
-		uint32 hash = HashCombine(GetTypeHash(key.Mesh), HashCombine(GetTypeHash(key.LOD), GetTypeHash(key.ConvexIndex)));
+		uint32 hash = HashCombine(GetTypeHash(key.Mesh), HashCombine(GetTypeHash(key.LOD), HashCombine(GetTypeHash(key.ConvexIndex), GetTypeHash(key.PermeationMaterial))));
 
 		for (int32 material : key.SlotMaterials)
 			hash = HashCombine(hash, GetTypeHash(material));
