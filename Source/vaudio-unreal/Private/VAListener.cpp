@@ -39,7 +39,7 @@ void AVAListener::InitializeTypeSpecific()
 			}
 		}
 
-		// Owned by the VAWorld, since it can outlive the listener that created it. Silent until the first EAX
+		// Owned by the VAWorld, since it can outlive the listener that created it. Silent until the first reverb
 		// TODO - why silent? Sounds shouldn't play until reverb rays have been cast
 		if (!ListenerReverbPreset)
 		{
@@ -221,13 +221,13 @@ void AVAListener::ApplyListenerReverb()
 	if (!ListenerReverbPreset)
 		return;
 
-	VAEAXReverb* EAX = vaEmitterGetEAX(Emitter);
+	VAReverb* reverb = vaEmitterGetReverb(Emitter);
 
 	// Raytracing has not completed at least once yet
-	if (!EAX)
+	if (!reverb)
 		return;
 
-	VASetReverbPresetSettings(ListenerReverbPreset, VAEAXReverbToSubmixSettings(EAX));
+	VASetReverbPresetSettings(ListenerReverbPreset, vaReverbToSubmixSettings(reverb));
 }
 
 #if WITH_EDITOR

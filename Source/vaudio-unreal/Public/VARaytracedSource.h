@@ -63,7 +63,7 @@ public:
 
 	const FVASourcePlayback& GetPlayback() const { return Playback; }
 
-	// The submix this source's reverb is sent to: its grouped EAX submix, the current listener's ListenerReverbSubmix (bUseListenerReverb), or null. Resolved every tick, even with no audio device
+	// The submix this source's reverb is sent to: its grouped reverb submix, the current listener's ListenerReverbSubmix (bUseListenerReverb), or null. Resolved every tick, even with no audio device
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
 	USoundSubmix* GetReverbSubmix() const { return Playback.GetReverbSubmix(); }
 

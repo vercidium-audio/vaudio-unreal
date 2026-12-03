@@ -241,7 +241,7 @@ void AVAEmitter::InitializeTypeSpecific()
 {
 	if (bAffectsGroupedReverb && (ReverbRayCount == 0 || ReverbBounceCount == 0))
 	{
-		VA_WARN_NAMED(TEXT("Has affectsGroupedEAX=true, but does not cast reverb rays"));
+		VA_WARN_NAMED(TEXT("Has affectsGroupedReverb=true, but does not cast reverb rays"));
 	}
 
 	UpdateVAEmitter();
@@ -249,7 +249,7 @@ void AVAEmitter::InitializeTypeSpecific()
 
 void AVAEmitter::DeinitializeTypeSpecific()
 {
-	CurrentGroupedEAXIndex = -1;
+	CurrentGroupedReverbIndex = -1;
 }
 
 void AVAEmitter::CreateEmitter()
@@ -404,7 +404,7 @@ void AVAEmitter::Tick(float DeltaTime)
 
 	VAUpdateHeldMuffling(Emitter, AudioWorld, HeldMuffling);
 
-	// Waits for its results, as an emitter suspended before them has no reverb or muffling to keep. Unlike IsReadyToPlay, that includes its own EAX outside the bounds
+	// Waits for its results, as an emitter suspended before them has no reverb or muffling to keep. Unlike IsReadyToPlay, that includes its own reverb outside the bounds
 	if ((bRaytraceOnce || suspendRequested) && !vaEmitterGetSuspended(Emitter) && VAHasHandleResults(Emitter, AudioWorld, HeldMuffling))
 		VASuspendHandle(Emitter, AudioWorld, HeldMuffling);
 }
@@ -441,7 +441,7 @@ bool AVAEmitter::IsSuspended() const
 void AVAEmitter::TickTypeSpecific(float DeltaTime)
 {
 	if (bAffectsGroupedReverb)
-		CurrentGroupedEAXIndex = vaEmitterGetGroupedEAXIndex(Emitter);
+		CurrentGroupedReverbIndex = vaEmitterGetGroupedReverbIndex(Emitter);
 }
 
 void AVAEmitter::UpdateVAEmitter()
@@ -456,12 +456,12 @@ bool AVAEmitter::IsRaytraced() const
 
 bool AVAEmitter::IsReadyToPlay() const
 {
-	return !finalRemoval && VAIsHandleReadyToPlay(Emitter, AudioWorld, HeldMuffling, GetReverbSendGroupedEAXIndex(), bUseListenerReverb);
+	return !finalRemoval && VAIsHandleReadyToPlay(Emitter, AudioWorld, HeldMuffling, GetReverbSendGroupedReverbIndex(), bUseListenerReverb);
 }
 
-int32 AVAEmitter::GetGroupedEAXIndex() const
+int32 AVAEmitter::GetGroupedReverbIndex() const
 {
-	return CurrentGroupedEAXIndex;
+	return CurrentGroupedReverbIndex;
 }
 
 bool AVAEmitter::GetWithinWorldBounds() const
@@ -481,49 +481,47 @@ FVector AVAEmitter::GetVAPosition() const
 	return Emitter ? VAVectorToFVector(vaEmitterGetPosition(Emitter)) : GetActorLocation();
 }
 
-void AVAEmitter::GetReverbResult(bool& bSuccess, FVAEAXReverbResult& Result) const
+void AVAEmitter::GetReverbResult(bool& bSuccess, FvaReverbResult& Result) const
 {
-	VAEAXReverb* EAX = Emitter ? vaEmitterGetEAX(Emitter) : nullptr;
+	VAReverb* reverb = Emitter ? vaEmitterGetReverb(Emitter) : nullptr;
 
 	// Raytracing has not completed at least once yet
-	if (!EAX)
+	if (!reverb)
 	{
 		bSuccess = false;
-		Result = FVAEAXReverbResult();
+		Result = FvaReverbResult();
 		return;
 	}
 
 	bSuccess = true;
-	Result.OutsidePercent = EAX->outsidePercent;
-	Result.ReturnedPercent = EAX->returnedPercent;
-	Result.MaterialAbsorptionLF = EAX->materialAbsorptionLF;
-	Result.MaterialAbsorptionHF = EAX->materialAbsorptionHF;
-	Result.MaterialRoughness = EAX->materialRoughness;
-	Result.ReflectionsDelay = EAX->reflectionsDelay;
-	Result.Density = EAX->density;
-	Result.Diffusion = EAX->diffusion;
-	Result.GainLF = EAX->gainLF;
-	Result.GainHF = EAX->gainHF;
-	Result.Gain = EAX->gain;
-	Result.DecayTime = EAX->decayTime;
-	Result.DecayLFRatio = EAX->decayLFRatio;
-	Result.DecayHFRatio = EAX->decayHFRatio;
-	Result.ReflectionsGain = EAX->reflectionsGain;
-	Result.LateReverbGain = EAX->lateReverbGain;
-	Result.LateReverbDelay = EAX->lateReverbDelay;
-	Result.EchoTime = EAX->echoTime;
-	Result.EchoDepth = EAX->echoDepth;
-	Result.ModulationTime = EAX->modulationTime;
-	Result.ModulationDepth = EAX->modulationDepth;
-	Result.AirAbsorptionGainHF = EAX->airAbsorptionGainHF;
-	Result.HFReference = EAX->hfReference;
-	Result.LFReference = EAX->lfReference;
-	Result.RoomRolloffFactor = EAX->roomRolloffFactor;
-	Result.bDecayHFLimit = EAX->decayHFLimit != 0;
-	Result.HighCut = EAX->highCut;
-	Result.LowShelfGain = EAX->lowShelfGain;
-	Result.WetLevel = EAX->wetLevel;
-	Result.EarlyLateMix = EAX->earlyLateMix;
+	Result.ReflectionsDelay = reverb->reflectionsDelay;
+	Result.Density = reverb->density;
+	Result.Diffusion = reverb->diffusion;
+	Result.GainLF = reverb->gainLF;
+	Result.GainHF = reverb->gainHF;
+	Result.Gain = reverb->gain;
+	Result.DecayTime = reverb->decayTime;
+	Result.DecayLFRatio = reverb->decayLFRatio;
+	Result.DecayHFRatio = reverb->decayHFRatio;
+	Result.ReflectionsGain = reverb->reflectionsGain;
+	Result.LateReverbGain = reverb->lateReverbGain;
+	Result.LateReverbDelay = reverb->lateReverbDelay;
+	Result.EchoTime = reverb->echoTime;
+	Result.EchoDepth = reverb->echoDepth;
+	Result.ModulationTime = reverb->modulationTime;
+	Result.ModulationDepth = reverb->modulationDepth;
+	Result.AirAbsorptionGainHF = reverb->airAbsorptionGainHF;
+	Result.HFReference = reverb->hfReference;
+	Result.LFReference = reverb->lfReference;
+	Result.RoomRolloffFactor = reverb->roomRolloffFactor;
+	Result.bDecayHFLimit = reverb->decayHFLimit != 0;
+
+	Result.HighCut = reverb->highCut;
+	Result.LowShelfGain = reverb->lowShelfGain;
+	Result.WetLevel = reverb->wetLevel;
+	Result.EarlyLateMix = reverb->earlyLateMix;
+
+	// TODO - copy new fields
 }
 
 void AVAEmitter::GetAmbientFilterResult(bool& bSuccess, float& GainLF, float& GainHF) const
@@ -567,19 +565,19 @@ void AVAEmitter::GetMufflingFilterResult(bool& bSuccess, float& GainLF, float& G
 	GainHF = MufflingFilter->gainHF;
 }
 
-int32 AVAEmitter::GetReverbSendGroupedEAXIndex() const
+int32 AVAEmitter::GetReverbSendGroupedReverbIndex() const
 {
-	return bAffectsGroupedReverb ? GetGroupedEAXIndex() : -1;
+	return bAffectsGroupedReverb ? GetGroupedReverbIndex() : -1;
 }
 
 bool AVAEmitter::ResolveReverbSend(USoundSubmix*& OutSubmix, float& OutSendLevel) const
 {
-	return VAResolveReverbSend(Emitter, AudioWorld, GetReverbSendGroupedEAXIndex(), bUseListenerReverb, this, OutSubmix, OutSendLevel);
+	return VAResolveReverbSend(Emitter, AudioWorld, GetReverbSendGroupedReverbIndex(), bUseListenerReverb, this, OutSubmix, OutSendLevel);
 }
 
 void AVAEmitter::ApplyResultsToPlayback(FVASourcePlayback& playback) const
 {
-	VAApplyHandleResults(playback, Emitter, AudioWorld, HeldMuffling, GetReverbSendGroupedEAXIndex(), bUseListenerReverb, this);
+	VAApplyHandleResults(playback, Emitter, AudioWorld, HeldMuffling, GetReverbSendGroupedReverbIndex(), bUseListenerReverb, this);
 }
 
 #if WITH_EDITOR

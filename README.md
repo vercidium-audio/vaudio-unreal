@@ -145,11 +145,11 @@ Every source is muffled relative to the current listener automatically. Sounds s
 
 ### Emitters and sources
 
-- **VAListener** (`AVAListener`) is the point everything is heard from. A level can have several, and one is current at a time (`bCurrent`, `MakeCurrent()`). Sounds that use listener reverb are sent to its `ListenerReverbSubmix`. Listeners can share one submix asset, and the current listener controls its reverb. The submix is silent until the listener has its first raytraced reverb (EAX), rather than playing the engine's default reverb, and the grouped EAX submixes likewise. Give the listener reverb rays (`ReverbRayCount`, `ReverbBounceCount`) if it has a submix, or it stays silent.
+- **VAListener** (`AVAListener`) is the point everything is heard from. A level can have several, and one is current at a time (`bCurrent`, `MakeCurrent()`). Sounds that use listener reverb are sent to its `ListenerReverbSubmix`. Listeners can share one submix asset, and the current listener controls its reverb. The submix is silent until the listener has its first raytraced reverb (EAX), rather than playing the engine's default reverb, and the grouped reverb submixes likewise. Give the listener reverb rays (`ReverbRayCount`, `ReverbBounceCount`) if it has a submix, or it stays silent.
 - **VASource** (`AVASource`) is a raytraced 3D sound. It only plays once it has been raytraced (`IsReadyToPlay()`), so it never starts unmuffled. `Play()` before then returns true and plays it once ready (`Stop()` cancels it), and the same goes for a `VASourceLeech` waiting for its emitter. `Play()` can be called repeatedly and the sounds overlap. Looping comes from the sound asset.
 - **VAEmitter** (`AVAEmitter`) is a raytraced point that plays no sound itself, e.g. on an enemy. Use `VASourceLeech` actors to play sounds
 - **VASourceLeech** (`AVASourceLeech`) is a 3D sound that reuses the muffling and reverb of the `VAEmitter` it's attached to, instead of casting rays, e.g. many gunshots and footsteps sounds will use the one `VAEmitter`'s raytracing properties
-- **VASourceRelative** (`AVASourceRelative`) is a non-3D sound for the player's own sounds like footsteps. It isn't muffled or raytraced, and uses the listener's reverb. It waits for the current listener's first EAX before playing (`IsReadyToPlay()`), so it never plays through a default reverb. `bAutoPlay` plays it once it's ready, and `Play()` before then returns true and plays it once ready (`Stop()` cancels it), like Godot's `VASourceRelative`. It's ready straight away if the listener has no `ListenerReverbSubmix`, casts no reverb rays or is outside the bounds.
+- **VASourceRelative** (`AVASourceRelative`) is a non-3D sound for the player's own sounds like footsteps. It isn't muffled or raytraced, and uses the listener's reverb. It waits for the current listener's first reverb before playing (`IsReadyToPlay()`), so it never plays through a default reverb. `bAutoPlay` plays it once it's ready, and `Play()` before then returns true and plays it once ready (`Stop()` cancels it), like Godot's `VASourceRelative`. It's ready straight away if the listener has no `ListenerReverbSubmix`, casts no reverb rays or is outside the bounds.
 - **VASourceAmbient** (`AVASourceAmbient`) is a non-3D sound for rain or wind, filtered by how enclosed the listener is. The listener needs ambient rays (`AmbientOcclusionRayCount` or `AmbientPermeationRayCount`) for this to work
 - **VAStreamSource** (`AVAStreamSource`) is a raytraced sound that plays raw PCM data pushed at runtime: `OpenStream`, `PushAudioData`, `CloseStream`.
 - **VAInputStreamSource** (`AVAInputStreamSource`) is a stream fed by a microphone, with an `OnAudioCaptured` event for sending it elsewhere. Not supported on Linux.
@@ -231,7 +231,7 @@ AVAWorld::PlaySoundLeech(ClinkSound, RoomEmitter, EVALeechLocation::WorldPositio
 
 #### Relative sounds
 
-For the player's own sounds, `AVAWorld::PlaySoundRelative` replaces `UGameplayStatics::PlaySound2D`. It isn't raytraced, and plays unmuffled with the current listener's reverb. Like a `VASourceRelative`, it waits for the listener's first EAX, and plays as soon as the listener has it:
+For the player's own sounds, `AVAWorld::PlaySoundRelative` replaces `UGameplayStatics::PlaySound2D`. It isn't raytraced, and plays unmuffled with the current listener's reverb. Like a `VASourceRelative`, it waits for the listener's first reverb, and plays as soon as the listener has it:
 
 ```cpp
 AVAWorld::PlaySoundRelative(this, FootstepSound, Volume, Pitch);

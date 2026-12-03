@@ -93,7 +93,7 @@ public:
 
 	const FVASourcePlayback& GetPlayback() const { return Playback; }
 
-	// The leeched emitter's grouped EAX submix, the listener's ListenerReverbSubmix (bUseListenerReverb), or null. Resolved every tick, even with no audio device
+	// The leeched emitter's grouped reverb submix, the listener's ListenerReverbSubmix (bUseListenerReverb), or null. Resolved every tick, even with no audio device
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
 	USoundSubmix* GetReverbSubmix() const { return Playback.GetReverbSubmix(); }
 

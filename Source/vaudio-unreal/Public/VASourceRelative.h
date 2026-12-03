@@ -10,7 +10,7 @@
 class AVAWorld;
 class AVAListener;
 
-// A listener-relative (2D) sound, e.g. the player's own footsteps or weapon. It isn't raytraced or muffled, and sends to the current listener's ListenerReverbSubmix, like Godot's VASourceRelative. It waits for the listener's first EAX before playing (see IsReadyToPlay)
+// A listener-relative (2D) sound, e.g. the player's own footsteps or weapon. It isn't raytraced or muffled, and sends to the current listener's ListenerReverbSubmix, like Godot's VASourceRelative. It waits for the listener's first reverb before playing (see IsReadyToPlay)
 UCLASS(DisplayName = "VASourceRelative")
 class VAUDIOUNREAL_API AVASourceRelative : public AActor
 {
@@ -78,7 +78,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Source")
 	float GetPlaybackTime() const { return Playback.GetPlaybackTime(); }
 
-	// True once the current listener has its first EAX, so the sound never plays through the default reverb of its ListenerReverbSubmix. Also true straight away if the listener has no ListenerReverbSubmix, casts no reverb rays or is outside the VAWorld's bounds. False while there's no listener
+	// True once the current listener has its first reverb, so the sound never plays through the default reverb of its ListenerReverbSubmix. Also true straight away if the listener has no ListenerReverbSubmix, casts no reverb rays or is outside the VAWorld's bounds. False while there's no listener
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	bool IsReadyToPlay() const;
 

@@ -149,16 +149,16 @@ bool VAIsHandleOutsideBounds(VAEmitter* handle, const AVAWorld* world)
 	return world && handle && world->IsOutsideBounds(VAVectorToFVector(vaEmitterGetPosition(handle)), vaEmitterGetClampPosition(handle));
 }
 
-// Casts reverb rays but has no EAX yet
-static bool VAIsWaitingForEAX(VAEmitter* handle)
+// Casts reverb rays but has no reverb yet
+static bool VAIsWaitingForReverb(VAEmitter* handle)
 {
-	return vaEmitterGetReverbEnabled(handle) && !vaEmitterGetEAX(handle);
+	return vaEmitterGetReverbEnabled(handle) && !vaEmitterGetReverb(handle);
 }
 
-// Its grouped EAX slot, and so its reverb send, isn't known until it casts its own reverb rays
-static bool VAIsWaitingForOwnEAX(VAEmitter* handle)
+// Its grouped reverb slot, and so its reverb send, isn't known until it casts its own reverb rays
+static bool VAIsWaitingForOwnReverb(VAEmitter* handle)
 {
-	return vaEmitterGetAffectsGroupedEAX(handle) && VAIsWaitingForEAX(handle);
+	return vaEmitterGetAffectsGroupedReverb(handle) && VAIsWaitingForReverb(handle);
 }
 
 bool VAIsListenerReverbReady(const AVAWorld* world)
@@ -169,29 +169,29 @@ bool VAIsListenerReverbReady(const AVAWorld* world)
 	if (!handle)
 		return false;
 
-	// Nothing to wait for without a submix, and outside the bounds it isn't raytraced, so it would never get its EAX
-	return !listener->ListenerReverbSubmix || !VAIsWaitingForEAX(handle) || VAIsHandleOutsideBounds(handle, world);
+	// Nothing to wait for without a submix, and outside the bounds it isn't raytraced, so it would never get its reverb
+	return !listener->ListenerReverbSubmix || !VAIsWaitingForReverb(handle) || VAIsHandleOutsideBounds(handle, world);
 }
 
 bool VAHasHandleResults(VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held)
 {
-	return VAGetMufflingResult(handle, world, held) && !VAIsWaitingForOwnEAX(handle);
+	return VAGetMufflingResult(handle, world, held) && !VAIsWaitingForOwnReverb(handle);
 }
 
-bool VAIsHandleReadyToPlay(VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedEAXIndex, bool useListenerReverb)
+bool VAIsHandleReadyToPlay(VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedReverbIndex, bool useListenerReverb)
 {
 	if (!VAGetMufflingResult(handle, world, held))
 		return false;
 
-	// Outside the bounds it isn't raytraced, so it would never get its own EAX. It plays with no reverb until it's back inside
+	// Outside the bounds it isn't raytraced, so it would never get its own reverb. It plays with no reverb until it's back inside
 	if (VAIsHandleOutsideBounds(handle, world))
 		return true;
 
-	// Sent to the listener's ListenerReverbSubmix (see VAResolveReverbSend), so it waits for the listener's first EAX too
-	return !VAIsWaitingForOwnEAX(handle) && !(useListenerReverb && groupedEAXIndex < 0 && !VAIsListenerReverbReady(world));
+	// Sent to the listener's ListenerReverbSubmix (see VAResolveReverbSend), so it waits for the listener's first reverb too
+	return !VAIsWaitingForOwnReverb(handle) && !(useListenerReverb && groupedReverbIndex < 0 && !VAIsListenerReverbReady(world));
 }
 
-bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 groupedEAXIndex, bool useListenerReverb, const UObject* logContext, USoundSubmix*& outSubmix, float& outSendLevel)
+bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 groupedReverbIndex, bool useListenerReverb, const UObject* logContext, USoundSubmix*& outSubmix, float& outSendLevel)
 {
 	outSubmix = nullptr;
 	outSendLevel = 0.0f;
@@ -207,32 +207,32 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 	if (!vaWorld || !listener || !listener->GetVAEmitter())
 		return false;
 
-	// Not raytraced outside the bounds, so its grouped EAX would be stale and the listener's reverb isn't where it is
+	// Not raytraced outside the bounds, so its grouped reverb would be stale and the listener's reverb isn't where it is
 	if (VAIsHandleOutsideBounds(handle, world))
 		return true;
 
-	if (groupedEAXIndex >= 0)
+	if (groupedReverbIndex >= 0)
 	{
-		int groupedEAXCount = vaWorldGetGroupedEAXCount(vaWorld);
+		int groupedReverbCount = vaWorldGetGroupedReverbCount(vaWorld);
 
-		if (groupedEAXIndex >= groupedEAXCount)
+		if (groupedReverbIndex >= groupedReverbCount)
 		{
-			VAReport(ELogVerbosity::Warning, logContext, VA_CALL_SITE_KEY(logContext), FString::Printf(TEXT("Has an invalid grouped EAX index: %d. There are only %d grouped EAX submixes available"), groupedEAXIndex, groupedEAXCount));
+			VAReport(ELogVerbosity::Warning, logContext, VA_CALL_SITE_KEY(logContext), FString::Printf(TEXT("Has an invalid grouped reverb index: %d. There are only %d grouped reverb submixes available"), groupedReverbIndex, groupedReverbCount));
 			return false;
 		}
 
-		// A grouped EAX index is only assigned once this emitter's own reverb rays have completed, so its grouped EAX is guaranteed to be available
-		const VAEAXReverb* EAX = vaWorldGetGroupedEAX(vaWorld)[groupedEAXIndex];
+		// A grouped reverb index is only assigned once this emitter's own reverb rays have completed, so its grouped reverb is guaranteed to be available
+		const VAReverb* Reverb = vaWorldGetGroupedReverb(vaWorld)[groupedReverbIndex];
 
 		// False until this listener has relative gains. Applied by AVAWorld::OnReverbUpdated with VA_REVERB_GAIN_ON_OUTPUT
 		float relativeGainLF = 0.0f;
 		float relativeGainHF = 0.0f;
 
-		if (!vaEAXReverbGetRelativeGains(EAX, listener->GetVAEmitter(), &relativeGainLF, &relativeGainHF))
+		if (!vaReverbGetRelativeGains(Reverb, listener->GetVAEmitter(), &relativeGainLF, &relativeGainHF))
 			return false;
 
-		// Null if the user assigned a null submix to World.groupedEAX[]. A warning is already logged in VAWorld.cpp
-		outSubmix = world->GetGroupedSubmix(groupedEAXIndex);
+		// Null if the user assigned a null submix to World.groupedReverb[]. A warning is already logged in VAWorld.cpp
+		outSubmix = world->GetGroupedSubmix(groupedReverbIndex);
 		outSendLevel = VA_REVERB_GAIN_ON_OUTPUT ? 1.0f : relativeGainLF;
 		return true;
 	}
@@ -246,7 +246,7 @@ bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 grouped
 	return true;
 }
 
-void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedEAXIndex, bool useListenerReverb, const UObject* logContext)
+void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedReverbIndex, bool useListenerReverb, const UObject* logContext)
 {
 	// Null until the listener has raytraced the handle. The last result is kept
 	if (const VALowPassFilter* lowPassFilter = VAGetMufflingResult(handle, world, held))
@@ -256,6 +256,6 @@ void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const 
 	float sendLevel = 0.0f;
 
 	// Set after the filter, as the send level is compensated by gainLF
-	if (VAResolveReverbSend(handle, world, groupedEAXIndex, useListenerReverb, logContext, submix, sendLevel))
-		playback.SetReverbSend(submix, sendLevel, groupedEAXIndex >= 0 ? VA_MAX_GROUPED_REVERB_SEND_LEVEL : 1.0f);
+	if (VAResolveReverbSend(handle, world, groupedReverbIndex, useListenerReverb, logContext, submix, sendLevel))
+		playback.SetReverbSend(submix, sendLevel, groupedReverbIndex >= 0 ? VA_MAX_GROUPED_REVERB_SEND_LEVEL : 1.0f);
 }

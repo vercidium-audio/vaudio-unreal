@@ -729,7 +729,7 @@ bool AVAWorld::IsOneShotReady(const FVAOneShot& oneShot) const
 		return VAIsListenerReverbReady(this);
 
 	if (oneShot.Handle)
-		return VAIsHandleReadyToPlay(oneShot.Handle, this, oneShot.HeldMuffling, oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1, oneShot.bUseListenerReverb);
+		return VAIsHandleReadyToPlay(oneShot.Handle, this, oneShot.HeldMuffling, oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedReverbIndex(oneShot.Handle) : -1, oneShot.bUseListenerReverb);
 
 	AVAEmitter* emitter = oneShot.Emitter.Get();
 	return emitter && emitter->IsReadyToPlay();
@@ -753,8 +753,8 @@ void AVAWorld::ApplyOneShotResults(FVAOneShot& oneShot)
 	}
 	else if (oneShot.Handle)
 	{
-		const int32 groupedEAXIndex = oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1;
-		VAApplyHandleResults(oneShot.Playback, oneShot.Handle, this, oneShot.HeldMuffling, groupedEAXIndex, oneShot.bUseListenerReverb, this);
+		const int32 groupedReverbIndex = oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedReverbIndex(oneShot.Handle) : -1;
+		VAApplyHandleResults(oneShot.Playback, oneShot.Handle, this, oneShot.HeldMuffling, groupedReverbIndex, oneShot.bUseListenerReverb, this);
 	}
 	// A leech keeps its emitter's last results once the emitter is destroyed
 	else if (AVAEmitter* emitter = oneShot.Emitter.Get())
@@ -763,7 +763,7 @@ void AVAWorld::ApplyOneShotResults(FVAOneShot& oneShot)
 	}
 }
 
-// Its results and muffling stay once suspended, and its reverb tail keeps feeding grouped EAX. One playing outside the bounds has no EAX yet, so it waits to be raytraced inside first
+// Its results and muffling stay once suspended, and its reverb tail keeps feeding grouped reverb. One playing outside the bounds has no reverb yet, so it waits to be raytraced inside first
 static void VASuspendIfRaytracedOnce(FVAOneShot& oneShot, const AVAWorld* world)
 {
 	if (oneShot.Handle && oneShot.bRaytraceOnce && !vaEmitterGetSuspended(oneShot.Handle) && VAHasHandleResults(oneShot.Handle, world, oneShot.HeldMuffling))
@@ -872,13 +872,13 @@ void AVAWorld::InitializeVAWorld()
 	UpdateVAWorld();
 
 	// Create presets for each submix
-	int32 GroupedEAXCount = GroupedSubmixes.Num();
-	vaWorldSetMaximumGroupedEAXCount(World, GroupedEAXCount);
+	int32 GroupedReverbCount = GroupedSubmixes.Num();
+	vaWorldSetMaximumGroupedReverbCount(World, GroupedReverbCount);
 
-	for (int32 i = 0; i < GroupedEAXCount; i++)
+	for (int32 i = 0; i < GroupedReverbCount; i++)
 	{
 		USoundSubmix* Sub = GroupedSubmixes[i];
-		// Silent until its first grouped EAX
+		// Silent until its first grouped reverb
 		USubmixEffectReverbPreset* Preset = VACreateSilentReverbPreset(this);
 		UVASubmixEffectDirectionalPanPreset* PanPreset = NewObject<UVASubmixEffectDirectionalPanPreset>(this);
 
@@ -890,8 +890,8 @@ void AVAWorld::InitializeVAWorld()
 		else
 			VA_WARN_NAMED(TEXT("Has a null grouped submix at index %d. Please assign a submix"), i);
 
-		GroupedEAXPresets.Add(Preset);
-		GroupedEAXPanPresets.Add(PanPreset);
+		GroupedReverbPresets.Add(Preset);
+		GroupedReverbPanPresets.Add(PanPreset);
 	}
 
 	SyncMaterials();
@@ -918,11 +918,11 @@ static FRotator GetAudioListenerRotation(AVAListener* Listener)
 	return Listener->GetActorRotation();
 }
 
-bool AVAWorld::IsGroupedEAXHeard(int32 index) const
+bool AVAWorld::IsGroupedReverbHeard(int32 index) const
 {
 	auto isHeard = [this, index](VAEmitter* handle)
 	{
-		return handle && vaEmitterGetGroupedEAXIndex(handle) == index && VAGetListenerMuffling(handle, this);
+		return handle && vaEmitterGetGroupedReverbIndex(handle) == index && VAGetListenerMuffling(handle, this);
 	};
 
 	for (const AVAEmitter* emitter : RegisteredEmitters)
@@ -945,43 +945,43 @@ void AVAWorld::OnReverbUpdated()
 	if (ListenerVA)
 		Listener->ApplyListenerReverb();
 
-	const VAEAXReverb** GroupedEAX = vaWorldGetGroupedEAX(World);
-	int32 Count = vaWorldGetGroupedEAXCount(World);
+	const VAReverb** GroupedReverb = vaWorldGetGroupedReverb(World);
+	int32 Count = vaWorldGetGroupedReverbCount(World);
 
 	FRotator ListenerRotation = ListenerVA ? GetAudioListenerRotation(Listener) : FRotator::ZeroRotator;
 
 	for (int32 i = 0; i < Count; ++i)
 	{
-		USubmixEffectReverbPreset* Preset = GetGroupedEAXPreset(i);
+		USubmixEffectReverbPreset* Preset = GetGroupedReverbPreset(i);
 
 		// ALready logged above
 		if (!Preset)
 			continue;
 
-		const VAEAXReverb* EAX = GroupedEAX[i];
+		const VAReverb* Reverb = GroupedReverb[i];
 
-		VASetReverbPresetSettings(Preset, VAEAXReverbToSubmixSettings(EAX));
+		VASetReverbPresetSettings(Preset, vaReverbToSubmixSettings(reverb));
 
 		if (ListenerVA)
 		{
-			UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(i) ? GroupedEAXPanPresets[i] : nullptr;
+			UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(i) ? GroupedReverbPanPresets[i] : nullptr;
 			float RelativeGainLF = 0.0f;
 			float RelativeGainHF = 0.0f;
 
 			// The gains are 0 when only suspended or removed emitters are left, so the last ones are kept rather than cutting off their tails
-			if (PanPreset && vaEAXReverbGetRelativeGains(EAX, ListenerVA, &RelativeGainLF, &RelativeGainHF) && (RelativeGainLF > 0.0f || RelativeGainHF > 0.0f || IsGroupedEAXHeard(i)))
+			if (PanPreset && vaReverbGetRelativeGains(Reverb, ListenerVA, &RelativeGainLF, &RelativeGainHF) && (RelativeGainLF > 0.0f || RelativeGainHF > 0.0f || IsGroupedReverbHeard(i)))
 			{
 				const float GainLF = FMath::Clamp(RelativeGainLF, 0.0f, 1.0f);
 				const float GainHF = FMath::Clamp(RelativeGainHF, 0.0f, 1.0f);
 
 				// 4.27 already sends at gainLF, so only the low pass is left for the output
 				if (VA_REVERB_GAIN_ON_OUTPUT)
-					PanPreset->SetGains(GainLF, GainHF, EAX->hfReference);
+					PanPreset->SetGains(GainLF, GainHF, reverb->hfReference);
 				else
-					PanPreset->SetGains(1.0f, GainLF > 0.0f ? FMath::Min(GainHF / GainLF, 1.0f) : 1.0f, EAX->hfReference);
+					PanPreset->SetGains(1.0f, GainLF > 0.0f ? FMath::Min(GainHF / GainLF, 1.0f) : 1.0f, reverb->hfReference);
 			}
 
-			VAVector* Direction = vaEAXReverbGetRelativeDirection(EAX, ListenerVA);
+			VAVector* Direction = vaReverbGetRelativeDirection(Reverb, ListenerVA);
 
 			if (Direction)
 			{
@@ -1038,22 +1038,22 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	AudioComponentPool.Empty();
 
-	for (int32 i = 0; i < GroupedEAXPresets.Num(); i++)
+	for (int32 i = 0; i < GroupedReverbPresets.Num(); i++)
 	{
 		USoundSubmix* Sub = GroupedSubmixes.IsValidIndex(i) ? GroupedSubmixes[i] : nullptr;
 
 		if (!Sub)
 			continue;
 
-		if (USubmixEffectReverbPreset* Preset = GroupedEAXPresets[i])
+		if (USubmixEffectReverbPreset* Preset = GroupedReverbPresets[i])
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, Preset);
 
-		if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets[i])
+		if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets[i])
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, PanPreset);
 	}
 
-	GroupedEAXPresets.Empty();
-	GroupedEAXPanPresets.Empty();
+	GroupedReverbPresets.Empty();
+	GroupedReverbPanPresets.Empty();
 
 	if (World)
 	{
@@ -1254,21 +1254,21 @@ void AVAWorld::ShowDebugMessages()
 		}
 	}
 
-	// Per-grouped-EAX reverb data (mirrors the settings OnReverbUpdated() sends to each preset - recomputed here purely for display).
-	const VAEAXReverb** GroupedEAX = vaWorldGetGroupedEAX(World);
-	int32 GroupedEAXCount = vaWorldGetGroupedEAXCount(World);
+	// Per-grouped-reverb data (mirrors the settings OnReverbUpdated() sends to each preset - recomputed here purely for display).
+	const VAReverb** GroupedReverb = vaWorldGetGroupedReverb(World);
+	int32 GroupedReverbCount = vaWorldGetGroupedReverbCount(World);
 
-	if (GroupedEAX)
+	if (GroupedReverb)
 	{
-		for (int32 i = 0; i < GroupedEAXCount; ++i)
+		for (int32 i = 0; i < GroupedReverbCount; ++i)
 		{
-			const VAEAXReverb* EAX = GroupedEAX[i];
+			const VAReverb* reverb = GroupedReverb[i];
 
-			uint64 messageID = VAMessageKey(this, EVAMessageSlot::GroupedEAX, i);
-			if (!EAX)
+			uint64 messageID = VAMessageKey(this, EVAMessageSlot::GroupedReverb, i);
+			if (!reverb)
 			{
 				VAShowMessage(messageID, 0.0f, FColor::Orange,
-					FString::Printf(TEXT("[VA] GroupedEAX[%d]: invalid"), i));
+					FString::Printf(TEXT("[VA] GroupedReverb[%d]: invalid"), i));
 
 				continue;
 			}
@@ -1277,7 +1277,7 @@ void AVAWorld::ShowDebugMessages()
 
 	if (GroupedSubmixes.Num() == 0)
 	{
-		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedEAX), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped Submixes. Ensure at least one is added"), *VAActorName(this)));
+		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedReverb), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped Submixes. Ensure at least one is added"), *VAActorName(this)));
 	}
 
 	if (!GetCurrentListener())
@@ -1296,26 +1296,26 @@ USoundSubmix* AVAWorld::GetGroupedSubmix(int32 Index) const
 	return GroupedSubmixes.IsValidIndex(Index) ? GroupedSubmixes[Index] : nullptr;
 }
 
-USubmixEffectReverbPreset* AVAWorld::GetGroupedEAXPreset(int32 Index) const
+USubmixEffectReverbPreset* AVAWorld::GetGroupedReverbPreset(int32 Index) const
 {
-	return GroupedEAXPresets.IsValidIndex(Index) ? GroupedEAXPresets[Index] : nullptr;
+	return GroupedReverbPresets.IsValidIndex(Index) ? GroupedReverbPresets[Index] : nullptr;
 }
 
-float AVAWorld::GetGroupedEAXPan(int32 Index) const
+float AVAWorld::GetGroupedReverbPan(int32 Index) const
 {
-	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
 	return PanPreset ? PanPreset->GetSettings().Pan : 0.0f;
 }
 
-float AVAWorld::GetGroupedEAXOutputGainLF(int32 Index) const
+float AVAWorld::GetGroupedReverbOutputGainLF(int32 Index) const
 {
-	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
 	return PanPreset ? PanPreset->GetSettings().GainLF : 1.0f;
 }
 
-float AVAWorld::GetGroupedEAXOutputGainHF(int32 Index) const
+float AVAWorld::GetGroupedReverbOutputGainHF(int32 Index) const
 {
-	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
 	return PanPreset ? PanPreset->GetSettings().GainHF : 1.0f;
 }
 
@@ -1603,36 +1603,36 @@ VABlueprintReal AVAWorld::GetAnalysisTime() const
 	return (VABlueprintReal)vaWorldGetAnalysisTime(World);
 }
 
-int32 AVAWorld::GetGroupedEAXCount() const
+int32 AVAWorld::GetGroupedReverbCount() const
 {
-	return World ? vaWorldGetGroupedEAXCount(World) : 0;
+	return World ? vaWorldGetGroupedReverbCount(World) : 0;
 }
 
-static const VAEAXReverb* GetGroupedEAX(VAWorld* world, int32 index)
+static const VAReverb* GetGroupedReverb(VAWorld* world, int32 index)
 {
-	if (!world || index < 0 || index >= vaWorldGetGroupedEAXCount(world))
+	if (!world || index < 0 || index >= vaWorldGetGroupedReverbCount(world))
 		return nullptr;
 
-	const VAEAXReverb** groupedEAX = vaWorldGetGroupedEAX(world);
-	return groupedEAX ? groupedEAX[index] : nullptr;
+	const VAReverb** groupedReverb = vaWorldGetGroupedReverb(world);
+	return groupedReverb ? groupedReverb[index] : nullptr;
 }
 
-float AVAWorld::GetGroupedEAXGainLF(int32 Index) const
+float AVAWorld::GetGroupedReverbGainLF(int32 Index) const
 {
-	const VAEAXReverb* eax = GetGroupedEAX(World, Index);
-	return eax ? eax->gainLF : 0.0f;
+	const VAReverb* reverb = GetGroupedReverb(World, Index);
+	return reverb ? reverb->gainLF : 0.0f;
 }
 
-float AVAWorld::GetGroupedEAXGainHF(int32 Index) const
+float AVAWorld::GetGroupedReverbGainHF(int32 Index) const
 {
-	const VAEAXReverb* eax = GetGroupedEAX(World, Index);
-	return eax ? eax->gainHF : 0.0f;
+	const VAReverb* reverb = GetGroupedReverb(World, Index);
+	return reverb ? reverb->gainHF : 0.0f;
 }
 
-float AVAWorld::GetGroupedEAXDecayTime(int32 Index) const
+float AVAWorld::GetGroupedReverbDecayTime(int32 Index) const
 {
-	const VAEAXReverb* eax = GetGroupedEAX(World, Index);
-	return eax ? eax->decayTime : 0.0f;
+	const VAReverb* reverb = GetGroupedReverb(World, Index);
+	return reverb ? reverb->decayTime : 0.0f;
 }
 
 static constexpr int32 FirstCustomMaterialId = 1000;

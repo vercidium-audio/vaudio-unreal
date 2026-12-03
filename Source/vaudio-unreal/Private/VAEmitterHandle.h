@@ -31,7 +31,7 @@ void VAPushOneShotProperties(VAEmitter* handle, const TSource& source)
 	vaEmitterSetMaxVolume(handle, source.MaxVolume);
 	vaEmitterSetMaxEchogramTime(handle, source.MaxEchogramTime);
 	vaEmitterSetEchogramGranularity(handle, source.EchogramGranularity);
-	vaEmitterSetAffectsGroupedEAX(handle, source.bAffectsGroupedReverb);
+	vaEmitterSetAffectsGroupedReverb(handle, source.bAffectsGroupedReverb);
 	vaEmitterSetKeepReverbTailAlive(handle, source.bKeepReverbTailAlive);
 
 	vaEmitterSetOcclusionEnergyCap(handle, source.OcclusionEnergyCap);
@@ -97,17 +97,17 @@ void VAUpdateHeldMuffling(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffl
 // AVAWorld::IsOutsideBounds at the handle's position and bClampPosition
 bool VAIsHandleOutsideBounds(VAEmitter* handle, const AVAWorld* world);
 
-// Muffled by the listener and, if it affects grouped EAX with reverb rays, has its own EAX
+// Muffled by the listener and, if it affects grouped reverb with reverb rays, has its own reverb
 bool VAHasHandleResults(VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held);
 
-// VAHasHandleResults, plus with useListenerReverb and no grouped EAX (groupedEAXIndex -1), the listener's first EAX (VAIsListenerReverbReady). A handle outside the bounds waits for neither, as it isn't raytraced there and has no reverb send
-bool VAIsHandleReadyToPlay(VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedEAXIndex, bool useListenerReverb);
+// VAHasHandleResults, plus with useListenerReverb and no grouped reverb (groupedReverbIndex -1), the listener's first reverb (VAIsListenerReverbReady). A handle outside the bounds waits for neither, as it isn't raytraced there and has no reverb send
+bool VAIsHandleReadyToPlay(VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedReverbIndex, bool useListenerReverb);
 
-// True once the current listener has its EAX, so a relative sound never plays through the default reverb of its ListenerReverbSubmix. Also true if the listener has no submix, casts no reverb rays or is outside the bounds, as there's nothing to wait for. False with no listener
+// True once the current listener has its reverb, so a relative sound never plays through the default reverb of its ListenerReverbSubmix. Also true if the listener has no submix, casts no reverb rays or is outside the bounds, as there's nothing to wait for. False with no listener
 bool VAIsListenerReverbReady(const AVAWorld* world);
 
-// See AVAEmitter::ResolveReverbSend. groupedEAXIndex is -1 when the handle doesn't affect grouped EAX. Outside the bounds there's no send. Warnings are prefixed with logContext's name
-bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 groupedEAXIndex, bool useListenerReverb, const UObject* logContext, USoundSubmix*& outSubmix, float& outSendLevel);
+// See AVAEmitter::ResolveReverbSend. groupedReverbIndex is -1 when the handle doesn't affect grouped reverb. Outside the bounds there's no send. Warnings are prefixed with logContext's name
+bool VAResolveReverbSend(VAEmitter* handle, const AVAWorld* world, int32 groupedReverbIndex, bool useListenerReverb, const UObject* logContext, USoundSubmix*& outSubmix, float& outSendLevel);
 
 // Pushes the muffling filter, then the reverb send, to playback. The last result is kept while either is unavailable
-void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedEAXIndex, bool useListenerReverb, const UObject* logContext);
+void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const AVAWorld* world, const FVAHeldMuffling& held, int32 groupedReverbIndex, bool useListenerReverb, const UObject* logContext);

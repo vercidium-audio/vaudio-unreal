@@ -3,11 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VAEAXReverbResult.generated.h"
+#include "vaReverbResult.generated.h"
 
-// Mirrors every field of the SDK's VAEAXReverb for use in Blueprints
+// Mirrors every field of the SDK's VAReverb for use in Blueprints
 USTRUCT(BlueprintType)
-struct FVAEAXReverbResult
+struct FvaReverbResult
 {
 	GENERATED_BODY()
 

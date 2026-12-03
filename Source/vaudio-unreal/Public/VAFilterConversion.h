@@ -15,7 +15,7 @@ inline float VAGainHFToCutoffFrequency(float GainHF)
 	return FMath::Exp(FMath::Lerp(FMath::Loge(VA_MIN_LOW_PASS_CUTOFF_FREQUENCY), FMath::Loge(VA_MAX_LOW_PASS_CUTOFF_FREQUENCY), t));
 }
 
-// Whether a grouped EAX's relative gainLF is applied to its submix's output, like Godot, so a reverb tail that's already ringing follows the listener. Its sends are then at full level, which needs levels above 1 to make up for the muffled volume. 4.27 always clamps them to 1, so it scales the sends by the relative gainLF instead. Either way the output low passes by gainHF / gainLF
+// Whether a grouped reverb's relative gainLF is applied to its submix's output, like Godot, so a reverb tail that's already ringing follows the listener. Its sends are then at full level, which needs levels above 1 to make up for the muffled volume. 4.27 always clamps them to 1, so it scales the sends by the relative gainLF instead. Either way the output low passes by gainHF / gainLF
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 constexpr bool VA_REVERB_GAIN_ON_OUTPUT = false;
 constexpr float VA_MAX_GROUPED_REVERB_SEND_LEVEL = 1.0f;

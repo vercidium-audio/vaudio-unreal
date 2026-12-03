@@ -23,18 +23,18 @@ enum class EVAMessageSlot : uint32
 	AttenuationStatus,
 	SourceStatus,
 	AmbientFilter,
-	ListenerEAX,
+	ListenerReverb,
 	ListenerStatus,
 	PrimitiveStatus,
 	RaytracingTime,
 	InvalidMaterials,
-	NoGroupedEAX,
+	NoGroupedReverb,
 
 	// + offset, see EVAVisualisationMaterialWarningOffset
 	VisualisationMaterial = 0x100,
 
-	// + grouped EAX index
-	GroupedEAX = 0x1000,
+	// + grouped reverb index
+	GroupedReverb = 0x1000,
 
 	// + target index
 	TargetStatus = 0x10000,

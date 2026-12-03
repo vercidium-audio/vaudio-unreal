@@ -175,7 +175,7 @@ public:
 
 	// --- Reverb ---
 
-	// One submix per grouped EAX. Must have at least 2 entries.
+	// One submix per grouped reverb. Must have at least 2 entries.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	TArray<USoundSubmix*> GroupedSubmixes;
 
@@ -283,21 +283,21 @@ public:
 	double GetAnalysisTime() const;
 #endif // VA_UE4
 
-	// The number of grouped EAX produced by the SDK last frame
+	// The number of grouped reverb produced by the SDK last frame
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
-	int32 GetGroupedEAXCount() const;
+	int32 GetGroupedReverbCount() const;
 
-	// Get the low-frequency gain for a specific EAX preset. Returns 0 if the index is out of range
+	// Get the low-frequency gain for a specific reverb preset. Returns 0 if the index is out of range
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
-	float GetGroupedEAXGainLF(int32 Index) const;
+	float GetGroupedReverbGainLF(int32 Index) const;
 
-	// Get the high-frequency gain for a specific EAX preset. Returns 0 if the index is out of range
+	// Get the high-frequency gain for a specific reverb preset. Returns 0 if the index is out of range
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
-	float GetGroupedEAXGainHF(int32 Index) const;
+	float GetGroupedReverbGainHF(int32 Index) const;
 
-	// Get the decay time for a specific EAX preset. Returns 0 if the index is out of range
+	// Get the decay time for a specific reverb preset. Returns 0 if the index is out of range
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Stats")
-	float GetGroupedEAXDecayTime(int32 Index) const;
+	float GetGroupedReverbDecayTime(int32 Index) const;
 
 	// --- Baked geometry (shipping fallback) ---
 
@@ -476,16 +476,16 @@ public:
 
 	VAWorld* GetVAWorld() const { return World; }
 	USoundSubmix* GetGroupedSubmix(int32 Index) const;
-	USubmixEffectReverbPreset* GetGroupedEAXPreset(int32 Index) const;
+	USubmixEffectReverbPreset* GetGroupedReverbPreset(int32 Index) const;
 
-	// The pan last pushed to this grouped EAX's submix, from -1 (left) to 1 (right) relative to the player's audio listener
-	float GetGroupedEAXPan(int32 Index) const;
+	// The pan last pushed to this grouped reverb's submix, from -1 (left) to 1 (right) relative to the player's audio listener
+	float GetGroupedReverbPan(int32 Index) const;
 
-	// The level and low pass last pushed to this grouped EAX's submix output: the relative gainLF and gainHF, or 1 and gainHF / gainLF when the sends are scaled by gainLF instead (see VA_REVERB_GAIN_ON_OUTPUT)
-	float GetGroupedEAXOutputGainLF(int32 Index) const;
-	float GetGroupedEAXOutputGainHF(int32 Index) const;
-	int32 GetGroupedEAXPresetCount() const { return GroupedEAXPresets.Num(); }
-	int32 GetMaximumGroupedEAXCount() const { return GroupedSubmixes.Num(); }
+	// The level and low pass last pushed to this grouped reverb's submix output: the relative gainLF and gainHF, or 1 and gainHF / gainLF when the sends are scaled by gainLF instead (see VA_REVERB_GAIN_ON_OUTPUT)
+	float GetGroupedReverbOutputGainLF(int32 Index) const;
+	float GetGroupedReverbOutputGainHF(int32 Index) const;
+	int32 GetGroupedReverbPresetCount() const { return GroupedReverbPresets.Num(); }
+	int32 GetMaximumGroupedReverbCount() const { return GroupedSubmixes.Num(); }
 
 	// Add a non-listener emitter to the vaWorld. It automatically becomes a target of the current listener, whichever of the two begins play first.
 	// Returns false and logs the reason if the SDK rejected it
@@ -556,10 +556,10 @@ private:
 	// Transient: populated in BeginPlay from NewObject() and must never be saved into the level —
 	// saving these as real exports corrupts the package (they don't round-trip through a reload).
 	UPROPERTY(Transient)
-	TArray<USubmixEffectReverbPreset*> GroupedEAXPresets;
+	TArray<USubmixEffectReverbPreset*> GroupedReverbPresets;
 
 	UPROPERTY(Transient)
-	TArray<UVASubmixEffectDirectionalPanPreset*> GroupedEAXPanPresets;
+	TArray<UVASubmixEffectDirectionalPanPreset*> GroupedReverbPanPresets;
 
 	TArray<FVAPrimitiveBinding> PrimitiveBindings;
 
@@ -659,11 +659,11 @@ private:
 	void SyncDebugCamera();
 
 	void ShowDebugMessages();
-	// Pushes the listener and grouped EAX reverb to their submixes
+	// Pushes the listener and grouped reverb reverb to their submixes
 	void OnReverbUpdated();
 
-	// Whether the listener is raytracing anything in this grouped EAX, i.e. not only suspended or removed emitters
-	bool IsGroupedEAXHeard(int32 index) const;
+	// Whether the listener is raytracing anything in this grouped reverb, i.e. not only suspended or removed emitters
+	bool IsGroupedReverbHeard(int32 index) const;
 
 	void OnLevelAddedToWorld(ULevel* level, UWorld* world);
 	void OnActorSpawned(AActor* actor);

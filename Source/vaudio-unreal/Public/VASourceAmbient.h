@@ -15,8 +15,8 @@ UENUM(BlueprintType)
 enum class EVAAmbientReverbSend : uint8
 {
 	None, // No reverb	
-	ListenerReverbSubmix, // The current listener's ListenerReverbSubmix. Waits for the listener's first EAX before playing	
-	Custom, // CustomReverbSubmix, e.g. grouped EAX, or a manually configured submix
+	ListenerReverbSubmix, // The current listener's ListenerReverbSubmix. Waits for the listener's first reverb before playing	
+	Custom, // CustomReverbSubmix, e.g. grouped reverb, or a manually configured submix
 };
 
 UCLASS(DisplayName = "VASourceAmbient")
