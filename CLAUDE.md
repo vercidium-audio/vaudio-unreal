@@ -8,7 +8,7 @@ The SDK is vendored in `Source/ThirdParty/vaudio/{include,lib/Win64,lib/Linux,li
 
 The SDK's precision matches `FVector`'s: 5.x uses the double precision SDK and 4.27 the single precision one, picked in `VAEngineCompat.h` and guarded by a `static_assert` in `VAConstants.h` and the `StartupModule` check. Geometry is `VAFloat` in `vaudio.h`, so Unreal positions pass straight through (`FVectorToVAVector`, `VAVectorToFVector`), never cast them with `(float)`. Acoustic values (gains, EAX, materials) are `float`.
 
-The Godot plugins are the reference implementation. `vaudio-godot-native-openal-3d` is the closest match (C++ wrapping the same C SDK), and this plugin's classes, properties and behaviour are ported from it. Keep the two in sync unless the difference is listed under "Intentional differences" below.
+The Godot plugins are the reference implementation. `vaudio-godot-native-3d` is the closest match (C++ wrapping the same C SDK), and this plugin's classes, properties and behaviour are ported from it. Keep the two in sync unless the difference is listed under "Intentional differences" below.
 
 # Modules and layout
 

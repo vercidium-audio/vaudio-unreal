@@ -441,8 +441,8 @@ Every source's sound stops when the `VAWorld` ends play, including `VASourceLeec
 
 ## References
 - [Vercidium Audio documentation](https://vercidium.com/docs)
-- [vaudio-godot-native-openal-3d](https://github.com/vercidium-audio/vaudio-godot-native-openal-3d) — equivalent plugin for Godot (native C++)
-- [vaudio-godot-mono-openal-3d](https://github.com/vercidium-audio/vaudio-godot-mono-openal-3d) — equivalent plugin for Godot (C#)
+- [vaudio-godot-native-3d](https://github.com/vercidium-audio/vaudio-godot-native-3d) — equivalent plugin for Godot (native C++)
+- [vaudio-godot-mono-3d](https://github.com/vercidium-audio/vaudio-godot-mono-3d) — equivalent plugin for Godot (C#)
 
 ## Licencing
 
