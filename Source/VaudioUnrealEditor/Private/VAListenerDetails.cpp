@@ -38,7 +38,8 @@ void FVAListenerDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 		GET_MEMBER_NAME_CHECKED(AVAListener, RelativeReverbOuterThreshold),
 	};
 
-	IDetailCategoryBuilder& reverb = DetailBuilder.EditCategory("Vercidium Audio|Reverb");
+	// Without a display name, EditCategory shows the raw "Vercidium Audio|Reverb" path instead of "Reverb"
+	IDetailCategoryBuilder& reverb = DetailBuilder.EditCategory("Vercidium Audio|Reverb", NSLOCTEXT("VAListenerDetails", "Reverb", "Reverb"));
 	TArray<TSharedRef<IPropertyHandle>> properties;
 	reverb.GetDefaultProperties(properties);
 
