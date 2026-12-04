@@ -958,7 +958,7 @@ void AVAWorld::OnReverbUpdated()
 		if (!Preset)
 			continue;
 
-		const VAReverb* Reverb = GroupedReverb[i];
+		const VAReverb* reverb = GroupedReverb[i];
 
 		VASetReverbPresetSettings(Preset, vaReverbToSubmixSettings(reverb));
 
@@ -969,7 +969,7 @@ void AVAWorld::OnReverbUpdated()
 			float RelativeGainHF = 0.0f;
 
 			// The gains are 0 when only suspended or removed emitters are left, so the last ones are kept rather than cutting off their tails
-			if (PanPreset && vaReverbGetRelativeGains(Reverb, ListenerVA, &RelativeGainLF, &RelativeGainHF) && (RelativeGainLF > 0.0f || RelativeGainHF > 0.0f || IsGroupedReverbHeard(i)))
+			if (PanPreset && vaReverbGetRelativeGains(reverb, ListenerVA, &RelativeGainLF, &RelativeGainHF) && (RelativeGainLF > 0.0f || RelativeGainHF > 0.0f || IsGroupedReverbHeard(i)))
 			{
 				const float GainLF = FMath::Clamp(RelativeGainLF, 0.0f, 1.0f);
 				const float GainHF = FMath::Clamp(RelativeGainHF, 0.0f, 1.0f);
@@ -981,7 +981,7 @@ void AVAWorld::OnReverbUpdated()
 					PanPreset->SetGains(1.0f, GainLF > 0.0f ? FMath::Min(GainHF / GainLF, 1.0f) : 1.0f, reverb->hfReference);
 			}
 
-			VAVector* Direction = vaReverbGetRelativeDirection(Reverb, ListenerVA);
+			VAVector* Direction = vaReverbGetRelativeDirection(reverb, ListenerVA);
 
 			if (Direction)
 			{

@@ -74,7 +74,7 @@ public:
 	// Convenience wrapper around SetSettings() for the common case of just updating Pan
 	VAUDIOUNREAL_API void SetPan(float NewPan);
 
-	// As SetPan, for GainLF, GainHF and HFReference
+	// Convenience wrapper around SetSettings() for updating gains
 	VAUDIOUNREAL_API void SetGains(float NewGainLF, float NewGainHF, float NewHFReference);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
