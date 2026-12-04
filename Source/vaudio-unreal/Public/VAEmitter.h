@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/BillboardComponent.h"
-#include "vaReverbResult.h"
+#include "VAReverbResult.h"
 #include "VAHeldMuffling.h"
 #include "VAEmitter.generated.h"
 
@@ -47,7 +47,7 @@ public:
 
 	// Reads this emitter's raytraced reverb result. bSuccess is false (and Result is default-constructed) until raytracing has completed at least once
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
-	void GetReverbResult(bool& bSuccess, FvaReverbResult& Result) const;
+	void GetReverbResult(bool& bSuccess, FVAReverbResult& Result) const;
 
 	// Reads this emitter's raytraced ambient low-pass filter result. bSuccess is false (and GainLF/GainHF are zeroed) until raytracing has completed at least once
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Ambience")

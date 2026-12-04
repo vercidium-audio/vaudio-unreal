@@ -3,11 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "vaReverbResult.generated.h"
+#include "VAReverbResult.generated.h"
 
 // Mirrors every field of the SDK's VAReverb for use in Blueprints
 USTRUCT(BlueprintType)
-struct FvaReverbResult
+struct FVAReverbResult
 {
 	GENERATED_BODY()
 

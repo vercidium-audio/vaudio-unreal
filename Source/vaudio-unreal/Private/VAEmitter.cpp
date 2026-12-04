@@ -481,7 +481,7 @@ FVector AVAEmitter::GetVAPosition() const
 	return Emitter ? VAVectorToFVector(vaEmitterGetPosition(Emitter)) : GetActorLocation();
 }
 
-void AVAEmitter::GetReverbResult(bool& bSuccess, FvaReverbResult& Result) const
+void AVAEmitter::GetReverbResult(bool& bSuccess, FVAReverbResult& Result) const
 {
 	VAReverb* reverb = Emitter ? vaEmitterGetReverb(Emitter) : nullptr;
 
@@ -489,7 +489,7 @@ void AVAEmitter::GetReverbResult(bool& bSuccess, FvaReverbResult& Result) const
 	if (!reverb)
 	{
 		bSuccess = false;
-		Result = FvaReverbResult();
+		Result = FVAReverbResult();
 		return;
 	}
 
