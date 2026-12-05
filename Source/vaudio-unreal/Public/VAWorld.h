@@ -659,7 +659,7 @@ private:
 	void SyncDebugCamera();
 
 	void ShowDebugMessages();
-	// Pushes the listener and grouped reverb reverb to their submixes
+	// Pushes the listener and grouped reverb to their submixes
 	void OnReverbUpdated();
 
 	// Whether the listener is raytracing anything in this grouped reverb, i.e. not only suspended or removed emitters

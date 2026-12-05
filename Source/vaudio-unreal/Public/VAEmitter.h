@@ -81,7 +81,7 @@ public:
 	// False while it's suspended, so a new listener handle doesn't raytrace it
 	bool IsListenerTarget() const { return !HeldMuffling.bSuspended; }
 
-	// The grouped reverb reverb this emitter contributes to, or -1 if it has none
+	// The grouped reverb this emitter contributes to, or -1 if it has none
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
 	int32 GetGroupedReverbIndex() const;
 
@@ -164,7 +164,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "bAffectsGroupedReverb"))
 	bool bKeepReverbTailAlive = true;
 
-	// When true, grouped reverb reverbs calculate the direction and gain they're heard from relative to this emitter. Listeners enable this
+	// When true, grouped reverbs calculate the direction and gain they're heard from relative to this emitter. Listeners enable this
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	bool bHasRelativeReverb = false;
 
