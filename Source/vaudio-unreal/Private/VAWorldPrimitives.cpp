@@ -454,9 +454,11 @@ FVector AVAWorld::GetFitBoundsInset(const FVector& size) const
 	const float meter = 1.0f / MetersPerUnit;
 	FVector inset;
 
-	for (int32 axis = 0; axis < 3; axis++)
+	for (int32 axis = 0; axis < 2; axis++)
 		inset[axis] = size[axis] >= meter * 3.0f ? meter : 0.0f;
 
+	// Grow Z instead, so the bounds sit a bit above and below a landscape
+	inset.Z = -meter;
 	return inset;
 }
 
@@ -470,7 +472,7 @@ void AVAWorld::FitBoundsToLevel()
 		return;
 	}
 
-	// Inset so rays can't travel around the outside of the level, e.g. under a landscape. Axes under 3 m keep their full size
+	// Inset X and Y so rays can't travel around the outside of the level, and grow Z by 1 m above and below
 	const FVector inset = GetFitBoundsInset(bounds.GetSize());
 	bounds.Min += inset;
 	bounds.Max -= inset;

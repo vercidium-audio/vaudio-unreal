@@ -1,4 +1,4 @@
-// Human-reviewed
+// AI-created
 
 #pragma once
 
@@ -311,14 +311,14 @@ public:
 
 	// Move and resize the bounds to fit every static mesh, shape and landscape in the loaded, visible levels.
 	// Skips components with collision disabled and unloaded World Partition cells.
-	// Then insets each axis by 1m (if possible), so rays can't travel around and under landscapes.
+	// Then insets X and Y by 1m (if possible), so rays can't travel around the level, and grows Z by 1m above and below, so the bounds cover a landscape.
 	UFUNCTION(CallInEditor, Category = "Vercidium Audio", meta = (DisplayName = "Fit Bounds To Level"))
 	void FitBoundsToLevel();
 
-	// The box that FitBoundsToLevel fits to, before the 1m inset is applied. Invalid if the level has no geometry.
+	// The box that FitBoundsToLevel fits to, before the inset is applied. Invalid if the level has no geometry.
 	FBox GetLevelGeometryBounds() const;
 
-	// How far to inset the world bounds. 1m on axes that are at least 3m long, else 0m.
+	// How far to inset each side of the world bounds. X and Y: 1m on axes that are at least 3m long, else 0m. Z: always -1m, i.e. grown by 1m.
 	FVector GetFitBoundsInset(const FVector& size) const;
 #endif
 
