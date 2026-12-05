@@ -1,3 +1,5 @@
+// Human-reviewed
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -23,6 +25,9 @@ struct VAUDIOUNREAL_API FVASourcePlayback
 
 	// Whether a sound is playing or paused
 	bool HasSound() const;
+
+	// Whether a looping sound is playing or paused
+	bool HasLoopingSound() const;
 
 	// Pauses every sound, and resumes them from the same time when unpaused. Sounds played while paused start paused
 	void SetPaused(bool bPause);
@@ -54,7 +59,7 @@ struct VAUDIOUNREAL_API FVASourcePlayback
 	void SetLocation(const FVector& Location);
 
 	// Silences the old submix when it changes. The level is divided by the filter's gainLF, see VACompensateReverbSendLevel
-	void SetReverbSend(USoundSubmix* Submix, float SendLevel);
+	void SetReverbSend(USoundSubmix* Submix, float SendLevel, float MaxSendLevel = 1.0f);
 
 	const FVASourceFilter& GetFilter() const { return Filter; }
 	USoundSubmix* GetReverbSubmix() const { return ReverbSubmix; }
@@ -92,6 +97,9 @@ private:
 
 // Ends a play that's waiting (bAutoPlay, or a loop waiting for the bounds) as if it had played, so bAutoDestroy destroys its source. For Stop()
 void VACancelPendingPlay(bool& bAutoPlayPending, bool& bPlayAttempted);
+
+// For a source whose VAWorld ended play: stops Playback, and a loop that was playing waits to play again from the start once the next VAWorld is ready. A play that was already waiting keeps waiting, and a sound that doesn't loop has finished, so bAutoDestroy destroys its source. Returns whether a loop will play again
+bool VAStopForWorldEnd(FVASourcePlayback& Playback, bool& bAutoPlayPending, bool& bPlayAttempted, float& PendingStartTime);
 
 // The bounds rules for a source's Play() state, shared by VASource and VASourceLeech. While bSilenced (see AVAEmitter::IsSilencedByBounds) it stops Playback: a loop that was playing waits to play again from the start (bAutoPlayPending), and anything else that was waiting to play ends as if it had played, so bAutoDestroy destroys its source. Returns bSilenced, when nothing should start
 bool VAApplyBoundsRules(FVASourcePlayback& Playback, bool bSilenced, bool bLooping, bool& bAutoPlayPending, bool& bPlayAttempted);

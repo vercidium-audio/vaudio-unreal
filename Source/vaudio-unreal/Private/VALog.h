@@ -1,3 +1,5 @@
+// Human-created
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -21,18 +23,18 @@ enum class EVAMessageSlot : uint32
 	AttenuationStatus,
 	SourceStatus,
 	AmbientFilter,
-	ListenerEAX,
+	ListenerReverb,
 	ListenerStatus,
 	PrimitiveStatus,
 	RaytracingTime,
 	InvalidMaterials,
-	NoGroupedEAX,
+	NoGroupedReverb,
 
 	// + offset, see EVAVisualisationMaterialWarningOffset
 	VisualisationMaterial = 0x100,
 
-	// + grouped EAX index
-	GroupedEAX = 0x1000,
+	// + grouped reverb index
+	GroupedReverb = 0x1000,
 
 	// + target index
 	TargetStatus = 0x10000,
@@ -83,7 +85,5 @@ inline const TCHAR* VANeverDestroyedSuffix(bool bAutoDestroy)
 	return bAutoDestroy ? TEXT(". bAutoDestroy won't destroy this actor, as it hasn't played") : TEXT("");
 }
 
-#define VA_WARN_PLAY_BEFORE_READY() VA_WARN_NAMED(TEXT("Play() was called before this source was ready to play, so nothing played. bAutoDestroy won't destroy this actor until it has played, so set bAutoPlay, or call Play() once IsReadyToPlay() returns true"))
-
-// Same as VA_WARN_NAMED, but keyed by an explicit slot so the message can be cleared later with VAClearMessage(VAMessageKey(this, Slot))
+// Same as VA_WARN_NAMED, but keyed so the message can be cleared later with VAClearMessage
 #define VA_WARN_NAMED_SLOT(Slot, Format, ...) VAReport(ELogVerbosity::Warning, this, VAMessageKey(this, Slot), FString::Printf(Format, ##__VA_ARGS__))

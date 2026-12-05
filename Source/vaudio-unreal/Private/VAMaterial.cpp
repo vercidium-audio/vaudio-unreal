@@ -1,3 +1,5 @@
+// Human-created
+
 #include "VAMaterial.h"
 #include "VAWorld.h"
 #include "VAMaterialConversion.h"
@@ -6,6 +8,7 @@
 #include "VALog.h"
 #include "VaudioUnrealModule.h"
 
+// These functions are private to this file
 namespace
 {
 	struct FVAMaterialDefaults
@@ -20,12 +23,13 @@ namespace
 		VAColor Color;
 	};
 
-	// Read once from a scratch world, since a running world's values may already be overridden by a VADefaultMaterial
+	// Read defaults once from a scratch world on startup
 	const FVAMaterialDefaults& GetMaterialDefaults(int32 MaterialId)
 	{
 		static FVAMaterialDefaults Defaults[VAMaterialTypeCount];
 		static bool bCached = false;
 
+		// Lazy init
 		if (!bCached && FVaudioUnrealModule::IsSdkLoaded())
 		{
 			VAWorld* World = vaWorldCreate();
@@ -93,15 +97,15 @@ void UVAMaterialBase::ApplyToWorld(AVAWorld* Owner) const
 {
 	VAWorld* World = Owner ? Owner->GetVAWorld() : nullptr;
 
-	// Null if Owner's own BeginPlay hasn't run yet - nothing to apply the material to.
+	// Null if Owner's own BeginPlay hasn't run yet
 	if (!World)
 		return;
 
 	int32 MaterialId;
-	if (!GetMaterialId(Owner, MaterialId))
+	if (!GetMaterialID(Owner, MaterialId))
 		return;
 
-	SetWorldMaterial(World, MaterialId, GetMaterialName(), AbsorptionLF, AbsorptionHF, Scattering, TransmissionLF, TransmissionHF, FlatTransmissionLF, FlatTransmissionHF, FColorToVA(Color));
+	SetWorldMaterial(World, MaterialId, GetName(), AbsorptionLF, AbsorptionHF, Scattering, TransmissionLF, TransmissionHF, FlatTransmissionLF, FlatTransmissionHF, FColorToVA(Color));
 }
 
 #if WITH_EDITOR
@@ -120,7 +124,7 @@ void UVAMaterialBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 }
 #endif
 
-bool UVADefaultMaterial::GetMaterialId(const AVAWorld* Owner, int32& OutMaterialId) const
+bool UVADefaultMaterial::GetMaterialID(const AVAWorld* Owner, int32& OutMaterialId) const
 {
 	OutMaterialId = (int32)EVAMaterialToVA(MaterialType);
 	return true;
@@ -145,7 +149,8 @@ void UVADefaultMaterial::RestoreWorldDefaults(AVAWorld* Owner) const
 	int32 MaterialId = (int32)EVAMaterialToVA(MaterialType);
 	const FVAMaterialDefaults& Defaults = GetMaterialDefaults(MaterialId);
 
-	SetWorldMaterial(World, MaterialId, GetMaterialName(), Defaults.AbsorptionLF, Defaults.AbsorptionHF, Defaults.Scattering, Defaults.TransmissionLF, Defaults.TransmissionHF, Defaults.FlatTransmissionLF, Defaults.FlatTransmissionHF, Defaults.Color);
+	SetWorldMaterial(World, MaterialId, GetName(), Defaults.AbsorptionLF, Defaults.AbsorptionHF, Defaults.Scattering,
+					 Defaults.TransmissionLF, Defaults.TransmissionHF, Defaults.FlatTransmissionLF, Defaults.FlatTransmissionHF, Defaults.Color);
 }
 
 #if WITH_EDITOR
@@ -159,13 +164,14 @@ void UVADefaultMaterial::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 }
 #endif
 
-bool UVACustomMaterial::GetMaterialId(const AVAWorld* Owner, int32& OutMaterialId) const
+bool UVACustomMaterial::GetMaterialID(const AVAWorld* Owner, int32& OutMaterialId) const
 {
 	OutMaterialId = Owner ? Owner->GetCustomMaterialId(this) : 0;
 
 	if (OutMaterialId == 0)
 	{
-		VA_ERROR(TEXT("Custom material '%s' has no ID in this VAWorld. Add it to the VAWorld's Materials array."), *GetMaterialName());
+		// TODO - log the world's name
+		VA_ERROR(TEXT("Custom material '%s' has no ID in this VAWorld. Add it to the VAWorld's Materials array."), *GetName());
 		return false;
 	}
 

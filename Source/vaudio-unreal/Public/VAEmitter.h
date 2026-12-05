@@ -1,17 +1,18 @@
+// Human-reviewed
+
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/BillboardComponent.h"
-#include "VAEAXReverbResult.h"
+#include "VAReverbResult.h"
+#include "VAHeldMuffling.h"
 #include "VAEmitter.generated.h"
 
-struct VAEmitter;
 class AVAWorld;
 class UVAVisualisation;
 class UVAWorldSubsystem;
 class USoundSubmix;
-struct VALowPassFilter;
 struct FVASourcePlayback;
 
 // Broadcast after this emitter casts its rays for the first time (mirrors the SDK's vaEmitterSetOnRaytracingCompleteCallback)
@@ -44,9 +45,9 @@ public:
 
 	VAEmitter* GetVAEmitter() const { return Emitter; }
 
-	// Reads this emitter's raytraced EAX reverb result. bSuccess is false (and Result is default-constructed) until raytracing has completed at least once
+	// Reads this emitter's raytraced reverb result. bSuccess is false (and Result is default-constructed) until raytracing has completed at least once
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
-	void GetReverbResult(bool& bSuccess, FVAEAXReverbResult& Result) const;
+	void GetReverbResult(bool& bSuccess, FVAReverbResult& Result) const;
 
 	// Reads this emitter's raytraced ambient low-pass filter result. bSuccess is false (and GainLF/GainHF are zeroed) until raytracing has completed at least once
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Ambience")
@@ -56,29 +57,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Muffling")
 	void GetMufflingFilterResult(bool& bSuccess, float& GainLF, float& GainHF) const;
 
-	VALowPassFilter* GetMufflingResult() const;
+	const VALowPassFilter* GetMufflingResult() const;
 
 	// True once this emitter has cast its reverb rays for the first time
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	bool IsRaytraced() const;
 
 	// True once the listener has raytraced this emitter, and this emitter has cast its own reverb rays.
-	// If this emitter is outside the world bounds, it does not cast reverb rays and this field does not wait for the reverb rays to be cast.
+	// With bUseListenerReverb and no grouped reverb, it also waits for the listener's first reverb, so it never plays through the default reverb of the listener's ListenerReverbSubmix.
+	// If this emitter is outside the world bounds, it does not cast reverb rays and this field does not wait for either.
 	// Sources don't play until this field is true
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	bool IsReadyToPlay() const;
 
-	// Stops this emitter casting rays, from the first tick where it has its results (as IsReadyToPlay, but outside the bounds it also waits for its own EAX), as it keeps the reverb and ambient results it has then. The listener still raytraces it, so its muffling stays up to date. Passing false re-casts all of its rays and clears bRaytraceOnce, so it keeps casting them. Does nothing on a listener, or once this emitter is being removed
+	// Stops all raytracing of this emitter, from the first tick where it has its results (as IsReadyToPlay, but outside the bounds it also waits for its own reverb). It stops casting its own rays and keeps the reverb and ambient results it has then, and the listener stops raytracing it and keeps its muffling at the last result, even as the listener moves. Passing false re-casts all of its rays, makes it a listener target again (keeping the last muffling until the listener has raytraced it) and clears bRaytraceOnce, so it keeps being raytraced. Does nothing on a listener, or once this emitter is being removed
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SetSuspended(bool bSuspended);
 
-	// True while this emitter casts no rays, because of SetSuspended or bRaytraceOnce
+	// True while this emitter isn't raytraced, because of SetSuspended or bRaytraceOnce
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	bool IsSuspended() const;
 
-	// The grouped EAX reverb this emitter contributes to, or -1 if it has none
+	// False while it's suspended, so a new listener handle doesn't raytrace it
+	bool IsListenerTarget() const { return !HeldMuffling.bSuspended; }
+
+	// The grouped reverb this emitter contributes to, or -1 if it has none
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
-	int32 GetGroupedEAXIndex() const;
+	int32 GetGroupedReverbIndex() const;
 
 	// False while this emitter is outside the world's bounds
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
@@ -92,7 +97,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	FVector GetVAPosition() const;
 
-	// Mirrors Godot's VAWorld::get_reverb_effect: the grouped EAX submix at its relative gain, else the listener's ListenerReverbSubmix (bUseListenerReverb), else null. Returns false to keep the current send, e.g. while the listener is switching
+	// Mirrors Godot's VAWorld::get_reverb_effect: the grouped reverb submix (at full level, or its relative gain on 4.27, see VA_REVERB_GAIN_ON_OUTPUT), else the listener's ListenerReverbSubmix (bUseListenerReverb), else null. Returns false to keep the current send, e.g. while the listener is switching
 	bool ResolveReverbSend(USoundSubmix*& OutSubmix, float& OutSendLevel) const;
 
 	// Pushes the muffling filter, then the reverb send, to playback. The last result is kept while either is unavailable
@@ -117,7 +122,7 @@ public:
 	// Called from the OnRemoved callback once the SDK has removed handle from the world. The world destroys it later
 	void OnEmitterRemoved(VAEmitter* handle);
 
-	// Stops casting rays once this emitter is ready to play, and keeps its reverb and ambient results from then on. The listener still raytraces it, so its muffling stays up to date. For short sounds that don't move
+	// Raytraces this emitter once, then suspends it (see SetSuspended) as soon as it's ready to play, so its reverb, ambience and muffling results are reused for the rest of its lifetime and its reverb tail. Its muffling doesn't follow the listener once it's suspended. For short sounds
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio")
 	bool bRaytraceOnce = false;
 
@@ -151,19 +156,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "1"))
 	int32 EchogramGranularity = 100;
 
-	// When true, this emitter's EAX reverb is blended into the world's grouped EAX submixes
+	// When true, this emitter's reverb is blended into the world's grouped reverb submixes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
-	bool bAffectsGroupedEAX = false;
+	bool bAffectsGroupedReverb = false;
 
 	// When true, this emitter is kept alive after being removed from the world while its reverb tail continues to play
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "bAffectsGroupedEAX"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (EditCondition = "bAffectsGroupedReverb"))
 	bool bKeepReverbTailAlive = true;
 
-	// When true, grouped EAX reverbs calculate the direction and gain they're heard from relative to this emitter. Listeners enable this
+	// When true, grouped reverbs calculate the direction and gain they're heard from relative to this emitter. Listeners enable this
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	bool bHasRelativeReverb = false;
 
-	// When bAffectsGroupedEAX is false, this emitter uses the current listener's ListenerReverbSubmix if this is true, and has no reverb if it's false
+	// When bAffectsGroupedReverb is false, this emitter uses the current listener's ListenerReverbSubmix if this is true, and has no reverb if it's false
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	bool bUseListenerReverb = false;
 
@@ -213,7 +218,7 @@ public:
 
 	// --- Clustering ---
 
-	// Whether this emitter can share its rays with other nearby emitters that also have clustering enabled. Emitters in a cluster share the same reverb, EAX and ambience results
+	// Whether this emitter can share its rays with other nearby emitters that also have clustering enabled. Emitters in a cluster share the same reverb and ambience results
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Clustering")
 	bool bClusteringEnabled = false;
 
@@ -331,8 +336,8 @@ protected:
 	UPROPERTY(Transient)
 	AVAWorld* AudioWorld = nullptr;
 
-	// Updated every tick while bAffectsGroupedEAX is set
-	int32 CurrentGroupedEAXIndex = -1;
+	// Updated every tick while bAffectsGroupedReverb is set
+	int32 CurrentGroupedReverbIndex = -1;
 
 private:
 	bool registered = false;
@@ -341,6 +346,9 @@ private:
 
 	// Kept separate from the handle, which doesn't exist before this emitter joins a VAWorld and is replaced if it joins another
 	bool suspendRequested = false;
+
+	// Belongs to the handle, so it's reset when the handle is released
+	FVAHeldMuffling HeldMuffling;
 
 	// Set while this emitter waits for the level's VAWorld to begin play
 	FDelegateHandle WorldRegisteredHandle;
@@ -377,6 +385,6 @@ private:
 	// Removes the emitter from the world and hands its handle to the world, which destroys it once the SDK has let go of it
 	void ReleaseEmitter();
 
-	// CurrentGroupedEAXIndex, or -1 without bAffectsGroupedEAX
-	int32 GetReverbSendGroupedEAXIndex() const;
+	// CurrentGroupedReverbIndex, or -1 without bAffectsGroupedReverb
+	int32 GetReverbSendGroupedReverbIndex() const;
 };

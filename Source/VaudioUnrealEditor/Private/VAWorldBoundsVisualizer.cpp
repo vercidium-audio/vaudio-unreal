@@ -1,3 +1,5 @@
+// Human-reviewed
+
 #include "VAWorldBoundsVisualizer.h"
 #include "Editor.h"
 #include "SceneManagement.h"
@@ -61,16 +63,19 @@ void FVAWorldBoundsVisualizer::DrawVisualization(const UActorComponent* Componen
 {
 	const AVAWorld* world = Component ? Cast<AVAWorld>(Component->GetOwner()) : nullptr;
 
-	// During play the bounds can sit away from the actor (BoundsUpdateDistance, BoundsFollow), so they're only edited in the editor world
+	// During play the VAWorld may move itself to follow the listener, so the bounds are only edited in the editor world
 	if (!world || !Component->GetWorld() || Component->GetWorld()->IsGameWorld())
 		return;
 
 	const bool bEdited = GetEditedComponent() == Component;
 
+	// Matches the translate widget's X, Y and Z axis colours
+	static const FColor AxisColors[3] = { FColor::Red, FColor::Green, FColor::Blue };
+
 	for (int32 i = 0; i < 6; i++)
 	{
 		const EVABoundsFace face = static_cast<EVABoundsFace>(i);
-		const FColor color = bEdited && SelectedFace == face ? FColor::White : world->BoundsColor;
+		const FColor color = bEdited && SelectedFace == face ? FColor::White : AxisColors[GetFaceAxis(face)];
 
 		PDI->SetHitProxy(new HVAWorldBoundsFaceProxy(Component, face));
 		PDI->DrawPoint(GetFaceCentre(world, face), color, 12.0f, SDPG_Foreground);

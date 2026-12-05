@@ -1,3 +1,5 @@
+// AI-created
+
 #include "VABakeCommandlet.h"
 #include "VAWorld.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -67,6 +69,7 @@ private:
 };
 #endif
 
+// For baking geometry via code, rather than clicking 'Bake Geometry for Shipping' on the VAWorld actor
 int32 UVABakeCommandlet::Main(const FString& Params)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
