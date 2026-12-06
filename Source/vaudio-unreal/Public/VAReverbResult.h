@@ -127,7 +127,7 @@ struct FVAReverbResult
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	float WetLevel = -80.0f;
 
-	// Blend of late reverb to early reflections, in percent (0-100). 0 is only early reflections, 100 is only late reverb. Matches FMOD's DSP_SFXREVERB.EARLYLATEMIX
+	// Blend of late reverb to early reflections, from 0 to 1. 0 is only early reflections, 1 is only late reverb. FMOD's DSP_SFXREVERB.EARLYLATEMIX takes it as a percent, so multiply by 100
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
-	float EarlyLateMix = 50.0f;
+	float EarlyLateMix = 0.5f;
 };
