@@ -1,9 +1,10 @@
-// AI-created
+// Human-reviewed
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Sound/SoundEffectSubmix.h"
+#include "VAAudioFilters.h"
 #include "VASubmixEffectDirectionalPan.generated.h"
 
 // Settings for FVASubmixEffectDirectionalPan, pushed once per raytracing pass from AVAWorld::OnReverbUpdated()
@@ -50,14 +51,11 @@ private:
 	// OnProcessAudio().
 	float RenderThreadPan = 0.0f;
 
-	// The level and low pass coefficient at the end of the last block, and the ones the next block ramps to
+	// The level at the end of the last block, and the one the next block ramps to
 	float RenderThreadGain = 1.0f;
 	float TargetGain = 1.0f;
-	float RenderThreadCoefficient = 0.0f;
-	float TargetCoefficient = 0.0f;
 
-	// The low pass's last output, per channel
-	TArray<float> FilterState;
+	FVAOnePoleLowPass LowPass;
 };
 
 UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent), MinimalAPI)

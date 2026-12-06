@@ -37,6 +37,7 @@ class UPhysicalMaterial;
 class UBodySetup;
 struct FBodyInstance;
 class UVASubmixEffectDirectionalPanPreset;
+class UVASubmixEffectReverbTonePreset;
 
 UCLASS(DisplayName = "VAWorld", HideCategories = (Shape, Collision, Rendering, Physics, HLOD, Navigation, VirtualTexture, Tags, Cooking, LOD, AssetUserData, Mobile, RayTracing))
 class VAUDIOUNREAL_API AVAWorld : public AActor
@@ -165,11 +166,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption")
 	bool bAirAbsorptionEnabled = true;
 
-	// Low-frequency reference (Hz) for air absorption, reverb, and material scattering.
+	// Low-frequency reference (Hz) for air absorption, reverb, and material scattering. The reverb's low shelf sits here.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", Delta = "1.0"))
 	float ReferenceFrequencyLF = 300.0f;
 
-	// High-frequency reference (Hz) for air absorption, reverb, and material scattering.
+	// High-frequency reference (Hz) for air absorption, reverb, and material scattering. Each source's muffling low pass and the reverb's low pass are tuned so this frequency comes through at the raytraced gainHF.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", Delta = "1.0"))
 	float ReferenceFrequencyHF = 4000.0f;
 
@@ -478,6 +479,9 @@ public:
 	USoundSubmix* GetGroupedSubmix(int32 Index) const;
 	USubmixEffectReverbPreset* GetGroupedReverbPreset(int32 Index) const;
 
+	// The tone effect after the grouped reverb's plate, for its own HF and LF
+	UVASubmixEffectReverbTonePreset* GetGroupedReverbTonePreset(int32 Index) const;
+
 	// The pan last pushed to this grouped reverb's submix, from -1 (left) to 1 (right) relative to the player's audio listener
 	float GetGroupedReverbPan(int32 Index) const;
 
@@ -557,6 +561,9 @@ private:
 	// saving these as real exports corrupts the package (they don't round-trip through a reload).
 	UPROPERTY(Transient)
 	TArray<USubmixEffectReverbPreset*> GroupedReverbPresets;
+
+	UPROPERTY(Transient)
+	TArray<UVASubmixEffectReverbTonePreset*> GroupedReverbTonePresets;
 
 	UPROPERTY(Transient)
 	TArray<UVASubmixEffectDirectionalPanPreset*> GroupedReverbPanPresets;

@@ -1,7 +1,7 @@
 // AI-created
 
 #include "VASubmixEffectDirectionalPan.h"
-#include "VAReverbConversion.h"
+#include "VAFilterConversion.h"
 
 FVASubmixEffectDirectionalPan::FVASubmixEffectDirectionalPan()
 {
@@ -13,9 +13,7 @@ void FVASubmixEffectDirectionalPan::Init(const FSoundEffectSubmixInitData& InitD
 	RenderThreadPan = 0.0f;
 	RenderThreadGain = 1.0f;
 	TargetGain = 1.0f;
-	RenderThreadCoefficient = 0.0f;
-	TargetCoefficient = 0.0f;
-	FilterState.Reset();
+	LowPass = FVAOnePoleLowPass();
 }
 
 void FVASubmixEffectDirectionalPan::OnPresetChanged()
@@ -34,7 +32,7 @@ void FVASubmixEffectDirectionalPan::OnProcessAudio(const FSoundEffectSubmixInput
 
 		// At gainLF 0 the output is silent, so the low pass is left as it was
 		if (TargetGain > 0.0f)
-			TargetCoefficient = VAOnePoleCoefficientForGain(FMath::Clamp(NewSettings.GainHF, 0.0f, 1.0f) / TargetGain, NewSettings.HFReference, SampleRate);
+			LowPass.SetTarget(VAOnePoleCoefficientForGain(FMath::Clamp(NewSettings.GainHF, 0.0f, 1.0f) / TargetGain, NewSettings.HFReference, SampleRate));
 	}
 
 	Audio::FAlignedFloatBuffer& InAudioBuffer = *InData.AudioBuffer;
@@ -43,8 +41,8 @@ void FVASubmixEffectDirectionalPan::OnProcessAudio(const FSoundEffectSubmixInput
 	const int32 numChannels = FMath::Max(InData.NumChannels, 1);
 	const int32 numFrames = FMath::Max(InData.NumFrames, 1);
 
-	if (FilterState.Num() != numChannels)
-		FilterState.Init(0.0f, numChannels);
+	FMemory::Memcpy(OutAudioBuffer.GetData(), InAudioBuffer.GetData(), sizeof(float) * InData.NumFrames * numChannels);
+	LowPass.Process(OutAudioBuffer.GetData(), InData.NumFrames, numChannels);
 
 	// Equal-power pan law: left/right gains trace a quarter-circle so L^2 + R^2 stays constant as
 	// pan sweeps from -1 to 1, avoiding the perceived volume dip a linear crossfade would cause.
@@ -52,24 +50,18 @@ void FVASubmixEffectDirectionalPan::OnProcessAudio(const FSoundEffectSubmixInput
 	const float leftGain = FMath::Cos(panAngle);
 	const float rightGain = FMath::Sin(panAngle);
 
-	// Stepping the level or low pass straight to their targets would click
+	// Stepping the level straight to its target would click
 	const float startGain = RenderThreadGain;
 	const float gainStep = (TargetGain - startGain) / numFrames;
-	const float startCoefficient = RenderThreadCoefficient;
-	const float coefficientStep = (TargetCoefficient - startCoefficient) / numFrames;
 	RenderThreadGain = TargetGain;
-	RenderThreadCoefficient = TargetCoefficient;
 
 	for (int32 frameIndex = 0; frameIndex < InData.NumFrames; ++frameIndex)
 	{
 		const float gain = startGain + gainStep * (frameIndex + 1);
-		const float coefficient = startCoefficient + coefficientStep * (frameIndex + 1);
 
 		for (int32 channel = 0; channel < numChannels; ++channel)
 		{
 			const int32 sampleIndex = frameIndex * numChannels + channel;
-			float& state = FilterState[channel];
-			state += (1.0f - coefficient) * (InAudioBuffer[sampleIndex] - state);
 
 			// Mono sums the virtual left/right back down, and an unknown layout is left unpanned rather than guessing at it
 			float panGain = 1.0f;
@@ -79,7 +71,7 @@ void FVASubmixEffectDirectionalPan::OnProcessAudio(const FSoundEffectSubmixInput
 			else if (InData.NumChannels == 1)
 				panGain = leftGain + rightGain;
 
-			OutAudioBuffer[sampleIndex] = state * gain * panGain;
+			OutAudioBuffer[sampleIndex] *= gain * panGain;
 		}
 	}
 }

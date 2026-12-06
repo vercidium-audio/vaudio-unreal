@@ -108,7 +108,7 @@ void AVASourceAmbient::Tick(float DeltaTime)
 	if (!GetAmbientGains(vaListener, gainLF, gainHF))
 		return;
 
-	Playback.SetFilter(gainLF, gainHF);
+	Playback.SetFilter(gainLF, gainHF, audioWorld->ReferenceFrequencyHF);
 
 	// Set after the filter, as the send level is compensated by gainLF. Sending gainLF muffles the send's volume like the dry path
 	switch (ReverbSend)

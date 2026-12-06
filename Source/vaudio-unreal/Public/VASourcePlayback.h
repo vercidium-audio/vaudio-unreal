@@ -48,8 +48,8 @@ struct VAUDIOUNREAL_API FVASourcePlayback
 	// Whether Play() listens for each component's playback percent, for GetPlaybackTime(). Off for pooled one-shots, which nothing asks
 	bool bTrackPlaybackTime = true;
 
-	// Kept with no components (not playing yet, or no audio device), and applied by the next Play()
-	void SetFilter(float GainLF, float GainHF);
+	// Kept with no components (not playing yet, or no audio device), and applied by the next Play(). HFReference is the world's ReferenceFrequencyHF, which gainHF describes
+	void SetFilter(float GainLF, float GainHF, float HFReference);
 
 	void SetVolumeMultiplier(float Value);
 	void SetPitchMultiplier(float Value);

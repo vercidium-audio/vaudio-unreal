@@ -6,6 +6,7 @@
 #include "VAEmitter.h"
 #include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
 #include "Sound/SoundSubmix.h"
+#include "VASubmixEffectReverbTone.h"
 #include "VAListener.generated.h"
 
 UCLASS(DisplayName = "VAListener")
@@ -114,9 +115,15 @@ public:
 	// The reverb effect on ListenerReverbSubmix, shared by every listener in the world with the same submix. Null if there's no submix or this listener hasn't begun play
 	USubmixEffectReverbPreset* GetListenerReverbPreset() const { return ListenerReverbPreset; }
 
+	// The tone effect after ListenerReverbPreset on the same submix, shared the same way
+	UVASubmixEffectReverbTonePreset* GetListenerReverbTonePreset() const { return ListenerReverbTonePreset; }
+
 private:
 	UPROPERTY(Transient)
 	USubmixEffectReverbPreset* ListenerReverbPreset = nullptr;
+
+	UPROPERTY(Transient)
+	UVASubmixEffectReverbTonePreset* ListenerReverbTonePreset = nullptr;
 
 	bool warnedNoTargetRays = false;
 };

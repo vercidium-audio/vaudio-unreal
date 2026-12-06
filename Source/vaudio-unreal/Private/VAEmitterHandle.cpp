@@ -250,7 +250,7 @@ void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const 
 {
 	// Null until the listener has raytraced the handle. The last result is kept
 	if (const VALowPassFilter* lowPassFilter = VAGetMufflingResult(handle, world, held))
-		playback.SetFilter(lowPassFilter->gainLF, lowPassFilter->gainHF);
+		playback.SetFilter(lowPassFilter->gainLF, lowPassFilter->gainHF, (world ? world : GetDefault<AVAWorld>())->ReferenceFrequencyHF);
 
 	USoundSubmix* submix = nullptr;
 	float sendLevel = 0.0f;

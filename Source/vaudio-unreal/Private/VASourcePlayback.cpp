@@ -173,9 +173,9 @@ void FVASourcePlayback::RemoveFinished()
 	});
 }
 
-void FVASourcePlayback::SetFilter(float GainLF, float GainHF)
+void FVASourcePlayback::SetFilter(float GainLF, float GainHF, float HFReference)
 {
-	if (!Filter.Apply(GainLF, GainHF))
+	if (!Filter.Apply(GainLF, GainHF, HFReference))
 		return;
 
 	for (UAudioComponent* component : Components)

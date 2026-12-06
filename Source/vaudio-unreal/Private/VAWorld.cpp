@@ -880,17 +880,20 @@ void AVAWorld::InitializeVAWorld()
 		USoundSubmix* Sub = GroupedSubmixes[i];
 		// Silent until its first grouped reverb
 		USubmixEffectReverbPreset* Preset = VACreateSilentReverbPreset(this);
+		UVASubmixEffectReverbTonePreset* TonePreset = NewObject<UVASubmixEffectReverbTonePreset>(this);
 		UVASubmixEffectDirectionalPanPreset* PanPreset = NewObject<UVASubmixEffectDirectionalPanPreset>(this);
 
 		if (Sub)
 		{
 			VAAddSubmixEffect(this, Sub, Preset);
+			VAAddSubmixEffect(this, Sub, TonePreset);
 			VAAddSubmixEffect(this, Sub, PanPreset);
 		}
 		else
 			VA_WARN_NAMED(TEXT("Has a null grouped submix at index %d. Please assign a submix"), i);
 
 		GroupedReverbPresets.Add(Preset);
+		GroupedReverbTonePresets.Add(TonePreset);
 		GroupedReverbPanPresets.Add(PanPreset);
 	}
 
@@ -961,6 +964,9 @@ void AVAWorld::OnReverbUpdated()
 		const VAReverb* reverb = GroupedReverb[i];
 
 		VASetReverbPresetSettings(Preset, vaReverbToSubmixSettings(reverb));
+
+		if (UVASubmixEffectReverbTonePreset* TonePreset = GetGroupedReverbTonePreset(i))
+			TonePreset->SetSettings(vaReverbToToneSettings(reverb));
 
 		if (ListenerVA)
 		{
@@ -1048,11 +1054,15 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (USubmixEffectReverbPreset* Preset = GroupedReverbPresets[i])
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, Preset);
 
+		if (UVASubmixEffectReverbTonePreset* TonePreset = GetGroupedReverbTonePreset(i))
+			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, TonePreset);
+
 		if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets[i])
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, PanPreset);
 	}
 
 	GroupedReverbPresets.Empty();
+	GroupedReverbTonePresets.Empty();
 	GroupedReverbPanPresets.Empty();
 
 	if (World)
@@ -1299,6 +1309,11 @@ USoundSubmix* AVAWorld::GetGroupedSubmix(int32 Index) const
 USubmixEffectReverbPreset* AVAWorld::GetGroupedReverbPreset(int32 Index) const
 {
 	return GroupedReverbPresets.IsValidIndex(Index) ? GroupedReverbPresets[Index] : nullptr;
+}
+
+UVASubmixEffectReverbTonePreset* AVAWorld::GetGroupedReverbTonePreset(int32 Index) const
+{
+	return GroupedReverbTonePresets.IsValidIndex(Index) ? GroupedReverbTonePresets[Index] : nullptr;
 }
 
 float AVAWorld::GetGroupedReverbPan(int32 Index) const

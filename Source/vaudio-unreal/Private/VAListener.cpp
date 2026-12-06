@@ -1,4 +1,4 @@
-// Human-created
+// Human-reviewed
 
 #include "VAListener.h"
 #include "VAEngineCompat.h"
@@ -35,6 +35,7 @@ void AVAListener::InitializeTypeSpecific()
 			if (other->ListenerReverbSubmix == ListenerReverbSubmix && other->ListenerReverbPreset)
 			{
 				ListenerReverbPreset = other->ListenerReverbPreset;
+				ListenerReverbTonePreset = other->ListenerReverbTonePreset;
 				break;
 			}
 		}
@@ -44,7 +45,9 @@ void AVAListener::InitializeTypeSpecific()
 		if (!ListenerReverbPreset)
 		{
 			ListenerReverbPreset = VACreateSilentReverbPreset(AudioWorld);
+			ListenerReverbTonePreset = NewObject<UVASubmixEffectReverbTonePreset>(AudioWorld);
 			VAAddSubmixEffect(this, ListenerReverbSubmix, ListenerReverbPreset);
+			VAAddSubmixEffect(this, ListenerReverbSubmix, ListenerReverbTonePreset);
 		}
 
 		if (ReverbRayCount == 0 || ReverbBounceCount == 0)
@@ -172,9 +175,15 @@ void AVAListener::DeinitializeTypeSpecific()
 
 		// Remove the submix if all listeners have been removed
 		if (!shared)
+		{
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, ListenerReverbSubmix, ListenerReverbPreset);
 
+			if (ListenerReverbTonePreset)
+				UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, ListenerReverbSubmix, ListenerReverbTonePreset);
+		}
+
 		ListenerReverbPreset = nullptr;
+		ListenerReverbTonePreset = nullptr;
 	}
 
 	Super::DeinitializeTypeSpecific();
@@ -228,6 +237,9 @@ void AVAListener::ApplyListenerReverb()
 		return;
 
 	VASetReverbPresetSettings(ListenerReverbPreset, vaReverbToSubmixSettings(reverb));
+
+	if (ListenerReverbTonePreset)
+		ListenerReverbTonePreset->SetSettings(vaReverbToToneSettings(reverb));
 }
 
 #if WITH_EDITOR

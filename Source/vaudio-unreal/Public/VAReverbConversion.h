@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
+#include "VAFilterConversion.h"
+#include "VASubmixEffectReverbTone.h"
 
 extern "C" {
 #include "vaudio.h"
@@ -13,8 +15,8 @@ extern "C" {
 // field even though reverb is already clamped, in case UE's EAX ranges change in a future engine version.
 VAUDIOUNREAL_API FSubmixEffectReverbSettings vaReverbToSubmixSettings(const VAReverb* reverb);
 
-// The coefficient a of a one-pole low pass (y += (1 - a) * (x - y)) whose magnitude at Frequency is Ratio. DC always passes at 1, and a is capped at 0.99 (about 0.016 at 5 kHz at 48 kHz)
-VAUDIOUNREAL_API float VAOnePoleCoefficientForGain(float Ratio, float Frequency, float SampleRate);
+// The reverb's HF and LF, for the VASubmixEffectReverbTone after the plate reverb: the HF amplitude relative to the louder band at hfReference, and lowShelfGain at lfReference
+VAUDIOUNREAL_API FVASubmixEffectReverbToneSettings vaReverbToToneSettings(const VAReverb* reverb);
 
 // Also writes the preset's Settings property, which it copies when its first effect instance is created (e.g. once the submix is registered), so a late instance doesn't start from stale settings
 VAUDIOUNREAL_API void VASetReverbPresetSettings(USubmixEffectReverbPreset* preset, const FSubmixEffectReverbSettings& settings);
