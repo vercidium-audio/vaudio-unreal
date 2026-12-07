@@ -1,10 +1,11 @@
-// AI-created
+// Human-reviewed
 
 #include "VASubmixEffectReverbTone.h"
 #include "VAFilterConversion.h"
 
 void FVASubmixEffectReverbTone::Init(const FSoundEffectSubmixInitData& InitData)
 {
+	// TODO - when is the sample rate unknown?
 	SampleRate = InitData.SampleRate > 0.0f ? InitData.SampleRate : VA_ASSUMED_SAMPLE_RATE;
 	LowPass = FVAOnePoleLowPass();
 	LowShelf = FVALowShelf();
@@ -30,6 +31,9 @@ void FVASubmixEffectReverbTone::OnProcessAudio(const FSoundEffectSubmixInputData
 	float* samples = OutData.AudioBuffer->GetData();
 
 	FMemory::Memcpy(samples, InData.AudioBuffer->GetData(), sizeof(float) * InData.NumFrames * numChannels);
+
+	// Apply the low pass filter
+	// TODO - faster to combine these together, rather than processing the samples twice?
 	LowPass.Process(samples, InData.NumFrames, numChannels);
 	LowShelf.Process(samples, InData.NumFrames, numChannels);
 }
