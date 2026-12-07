@@ -76,7 +76,7 @@ AVAWorld::AVAWorld()
 	WorldBounds->SetupAttachment(Root);
 	WorldBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WorldBounds->SetGenerateOverlapEvents(false);
-	WorldBounds->SetHiddenInGame(false);
+	WorldBounds->SetHiddenInGame(true);
 
 	// The box stays axis-aligned and unscaled whatever the actor's rotation and scale, so RefreshWorldBounds places it in world space
 	WorldBounds->SetUsingAbsoluteLocation(true);
@@ -1118,7 +1118,8 @@ static float VerticalFOVRadians(float horizontalDegrees, FIntPoint viewportSize)
 // The debug window can still free fly with F1
 void AVAWorld::SyncDebugCamera()
 {
-	if (!bRenderingEnabled)
+	// With sync off the debug window's camera is left alone, like Godot's sync_viewport
+	if (!bRenderingEnabled || !bSyncViewport)
 		return;
 
 	FVector position;
@@ -1129,7 +1130,7 @@ void AVAWorld::SyncDebugCamera()
 	// Simulate, or PIE after ejecting with F8, is driven from the level editor viewport rather than the player
 	FLevelEditorViewportClient* viewportClient = GCurrentLevelEditingViewportClient;
 
-	if (bSyncViewport && GEditor && GEditor->bIsSimulatingInEditor && viewportClient && viewportClient->IsPerspective())
+	if (GEditor && GEditor->bIsSimulatingInEditor && viewportClient && viewportClient->IsPerspective())
 	{
 		position = viewportClient->GetViewLocation();
 		rotation = viewportClient->GetViewRotation();

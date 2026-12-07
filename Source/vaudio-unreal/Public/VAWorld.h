@@ -220,7 +220,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug", meta = (ClampMin = "0", UIMax = "10"))
 	float VisualisationScale = 1;
 
-	// Whether to sync the debug window's camera to the unreal viewport.
+	// Whether to sync the debug window's camera to the unreal viewport. When off, the debug window's camera is never moved by Unreal.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Debug")
 	bool bSyncViewport = true;
 
@@ -662,7 +662,7 @@ private:
 	bool SyncMaterials();
 	void DestroyPrimitives();
 
-	// Moves the debug window's camera to the level editor viewport (bSyncViewport) or the current listener
+	// With bSyncViewport, moves the debug window's camera to the level editor viewport (Simulate) or the player camera / current listener
 	void SyncDebugCamera();
 
 	void ShowDebugMessages();

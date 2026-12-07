@@ -25,6 +25,7 @@ enum class EVAPrimitiveKind : uint8
 // Identifies triangle data that every placement of a static mesh can share
 struct FVAMeshKey
 {
+	// The static mesh, or the spline mesh component for a spline mesh, as its triangles are bent along its own spline
 	TWeakObjectPtr<const UObject> Mesh;
 
 	// The render LOD, or 0 for a convex hull

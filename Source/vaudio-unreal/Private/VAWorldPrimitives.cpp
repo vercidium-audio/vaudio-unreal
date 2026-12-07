@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Components/ShapeComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
@@ -49,16 +50,29 @@ extern "C" {
 #include "vaudio.h"
 }
 
-// True if this mesh would use its simple collision rather than its render triangles
-static bool HasSimpleCollision(UStaticMesh* Mesh)
+// The component's body setup if it has simple collision, which the component uses rather than its render triangles. A spline mesh has its own, already bent along its spline
+static UBodySetup* GetSimpleCollision(const UStaticMeshComponent* meshComponent)
 {
-	UBodySetup* BodySetup = Mesh ? Mesh->GetBodySetup() : nullptr;
+	UBodySetup* bodySetup = meshComponent && meshComponent->GetStaticMesh() ? const_cast<UStaticMeshComponent*>(meshComponent)->GetBodySetup() : nullptr;
 
-	if (!BodySetup)
-		return false;
+	if (!bodySetup)
+		return nullptr;
 
-	const FKAggregateGeom& Agg = BodySetup->AggGeom;
-	return Agg.SphylElems.Num() > 0 || Agg.SphereElems.Num() > 0 || Agg.BoxElems.Num() > 0 || Agg.ConvexElems.Num() > 0;
+	const FKAggregateGeom& agg = bodySetup->AggGeom;
+	return agg.SphylElems.Num() > 0 || agg.SphereElems.Num() > 0 || agg.BoxElems.Num() > 0 || agg.ConvexElems.Num() > 0 ? bodySetup : nullptr;
+}
+
+// Bends mesh-space vertices along a spline mesh's spline into component space, like the engine bends its render mesh and collision
+static void BendAlongSpline(const USplineMeshComponent* spline, TArray<FVector>& vertices)
+{
+	const int32 forwardAxis = (int32)spline->ForwardAxis;
+
+	for (FVector& vertex : vertices)
+	{
+		FTransform slice = spline->CalcSliceTransform((float)vertex[forwardAxis]);
+		vertex[forwardAxis] = 0.0;
+		vertex = slice.TransformPosition(vertex);
+	}
 }
 
 // One LOD's triangle-list vertices in mesh space, section by section, and the material slot (StaticMaterials index) of each triangle. False if the mesh has no CPU render data, e.g. in a cooked build
@@ -124,7 +138,7 @@ static void ForEachBakeTargetOnActor(const AVAWorld* vaWorld, AActor* actor, FVA
 			continue;
 
 		// Meshes with simple collision use it instead of their triangles, unless only visuals are added
-		if (HasSimpleCollision(mesh) && settings.PropagateMode != EVAPropagateMode::Visuals)
+		if (GetSimpleCollision(meshComponent) && settings.PropagateMode != EVAPropagateMode::Visuals)
 			continue;
 
 		visit(actor, meshComponent, mesh, settings.MeshLOD);
@@ -744,7 +758,9 @@ bool AVAWorld::ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponen
 	}
 
 	// Untagged meshes use their simple collision (PropagateMode All), which is one body with one physical material, so that beats the slots. A mesh matched only by it is raytraced by its collision alone
-	if (HasSimpleCollision(mesh) && ResolveCollisionMaterial(meshComponent->BodyInstance, mesh->GetBodySetup(), outSettings.MaterialId))
+	UBodySetup* simpleCollision = GetSimpleCollision(meshComponent);
+
+	if (simpleCollision && ResolveCollisionMaterial(meshComponent->BodyInstance, simpleCollision, outSettings.MaterialId))
 		return true;
 
 	// Simple collision and convex hulls use the primitive's material directly, so it's the material most slots use (the first on a tie), never Air
@@ -848,8 +864,11 @@ bool AVAWorld::GetMeshRenderTriangles(UStaticMeshComponent* meshComponent, TArra
 	if (!ResolvePrimitiveSettings(meshComponent, settings) || settings.PropagateMode == EVAPropagateMode::Colliders)
 		return false;
 
-	if ((settings.PropagateMode != EVAPropagateMode::Visuals && HasSimpleCollision(staticMesh)) || !MakeRenderMeshKey(staticMesh, settings, key) || !ReadRenderTriangles(staticMesh, key, outVertices, outTriangleMaterials))
+	if ((settings.PropagateMode != EVAPropagateMode::Visuals && GetSimpleCollision(meshComponent)) || !MakeRenderMeshKey(staticMesh, settings, key) || !ReadRenderTriangles(staticMesh, key, outVertices, outTriangleMaterials))
 		return false;
+
+	if (const USplineMeshComponent* spline = Cast<USplineMeshComponent>(meshComponent))
+		BendAlongSpline(spline, outVertices);
 
 	// Air means the primitive's material
 	if (outTriangleMaterials.Num() == 0)
@@ -910,8 +929,12 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 		return;
 
 	VAMaterialType materialType = (VAMaterialType)settings.MaterialId;
-	UBodySetup* bodySetup = staticMesh->GetBodySetup();
+	UBodySetup* bodySetup = GetSimpleCollision(meshComponent);
 	bool addedSimple = false;
+
+	// A spline mesh is bent along its own spline, so its triangles and hulls aren't shared with other placements of the mesh
+	const USplineMeshComponent* spline = Cast<USplineMeshComponent>(meshComponent);
+	const UObject* geometryOwner = spline ? (const UObject*)spline : staticMesh;
 
 	auto makeBinding = [&](void* primitive, EVAPrimitiveKind kind, const FTransform& elementTransform, const FVector& extent)
 	{
@@ -926,7 +949,7 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 	};
 
 	// If this mesh is composed of simple collision elements, add them all. A mesh whose collision is filtered out is skipped rather than falling back to its triangles, since it's a collider
-	if (settings.PropagateMode != EVAPropagateMode::Visuals && HasSimpleCollision(staticMesh))
+	if (settings.PropagateMode != EVAPropagateMode::Visuals && bodySetup)
 	{
 		if (!PassesCollisionFilter(meshComponent))
 			return;
@@ -1024,7 +1047,7 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 #endif
 			};
 
-			addedSimple |= AddMeshPrimitive(FVAMeshKey{ staticMesh, 0, convexIndex }, readHull, meshComponent, settings, meshTransform, false);
+			addedSimple |= AddMeshPrimitive(FVAMeshKey{ geometryOwner, 0, convexIndex }, readHull, meshComponent, settings, meshTransform, false);
 		}
 	}
 
@@ -1037,10 +1060,18 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 	if (!MakeRenderMeshKey(staticMesh, settings, key))
 		return;
 
+	key.Mesh = geometryOwner;
+
 	// The live render data, or the baked copy if a cooked build has dropped it
 	auto readTriangles = [&](TArray<FVector>& vertices, TArray<int32>& triangleMaterials)
 	{
-		return ReadRenderTriangles(staticMesh, key, vertices, triangleMaterials);
+		if (!ReadRenderTriangles(staticMesh, key, vertices, triangleMaterials))
+			return false;
+
+		if (spline)
+			BendAlongSpline(spline, vertices);
+
+		return true;
 	};
 
 	AddMeshPrimitive(key, readTriangles, meshComponent, settings, meshTransform, settings.bUseFlatTransmission);
