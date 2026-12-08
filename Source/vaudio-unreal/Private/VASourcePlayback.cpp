@@ -88,7 +88,7 @@ void FVASourcePlayback::StartComponent(UAudioComponent* Component, float StartTi
 	Component->Play(FMath::Max(0.0f, StartTime));
 
 	if (ReverbSubmix)
-		VASetReverbSend(Component, ReverbSubmix, ReverbSendLevel);
+		VASetReverbSend(Component, ReverbSubmix, ReverbSendLevel, MeasuredAttenuation);
 
 	if (!bDryEnabled)
 		VASetDryOutputEnabled(Component, false);
@@ -102,6 +102,9 @@ void FVASourcePlayback::Stop()
 
 	Components.Empty();
 	LatestPlaybackTime.Reset();
+
+	if (MeasuredAttenuation)
+		MeasuredAttenuation->store(-1.0f);
 }
 
 bool FVASourcePlayback::HasSound() const
@@ -247,7 +250,10 @@ void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel, flo
 	if (!ReverbSubmix)
 		return;
 
+	if (!MeasuredAttenuation)
+		MeasuredAttenuation = MakeShared<std::atomic<float>, ESPMode::ThreadSafe>(-1.0f);
+
 	for (UAudioComponent* component : Components)
 		if (IsValid(component))
-			VASetReverbSend(component, ReverbSubmix, ReverbSendLevel);
+			VASetReverbSend(component, ReverbSubmix, ReverbSendLevel, MeasuredAttenuation);
 }

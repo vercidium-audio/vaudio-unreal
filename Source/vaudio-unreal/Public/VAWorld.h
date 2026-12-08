@@ -488,6 +488,13 @@ public:
 	// The level and low pass last pushed to this grouped reverb's submix output: the relative gainLF and gainHF, or 1 and gainHF / gainLF when the sends are scaled by gainLF instead (see VA_REVERB_GAIN_ON_OUTPUT)
 	float GetGroupedReverbOutputGainLF(int32 Index) const;
 	float GetGroupedReverbOutputGainHF(int32 Index) const;
+
+	// The distance gain last pushed to this grouped reverb's submix output: the average distance attenuation of the sounds playing into it, kept while nothing is
+	float GetGroupedReverbDistanceGain(int32 Index) const;
+
+	// Called each tick by every sound playing into a grouped reverb, with its distance attenuation. Sends are pre distance attenuation, so the average is applied to the grouped reverb's output instead
+	void ReportGroupedReverbDistanceAttenuation(int32 Index, float Attenuation) const;
+
 	int32 GetGroupedReverbPresetCount() const { return GroupedReverbPresets.Num(); }
 	int32 GetMaximumGroupedReverbCount() const { return GroupedSubmixes.Num(); }
 
@@ -567,6 +574,10 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<UVASubmixEffectDirectionalPanPreset*> GroupedReverbPanPresets;
+
+	// The sum and count of the distance attenuations reported since the last UpdateGroupedReverbDistanceGains, per grouped reverb
+	mutable TArray<float> GroupedReverbAttenuationSums;
+	mutable TArray<int32> GroupedReverbAttenuationCounts;
 
 	TArray<FVAPrimitiveBinding> PrimitiveBindings;
 
@@ -668,6 +679,9 @@ private:
 	void ShowDebugMessages();
 	// Pushes the listener and grouped reverb to their submixes
 	void OnReverbUpdated();
+
+	// Pushes the average distance attenuation reported to each grouped reverb to its output, then starts a new average
+	void UpdateGroupedReverbDistanceGains();
 
 	// Whether the listener is raytracing anything in this grouped reverb, i.e. not only suspended or removed emitters
 	bool IsGroupedReverbHeard(int32 index) const;

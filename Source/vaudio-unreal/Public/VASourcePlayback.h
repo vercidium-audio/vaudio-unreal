@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "VAFilterConversion.h"
+#include <atomic>
 #include "VASourcePlayback.generated.h"
 
 class UAudioComponent;
@@ -65,6 +66,9 @@ struct VAUDIOUNREAL_API FVASourcePlayback
 	USoundSubmix* GetReverbSubmix() const { return ReverbSubmix; }
 	float GetReverbSendLevel() const { return ReverbSendLevel; }
 
+	// The distance attenuation Unreal applies to the sound's dry path, measured on the audio thread while it has a reverb send. Negative until measured, and after Stop()
+	float GetDistanceAttenuation() const { return MeasuredAttenuation ? MeasuredAttenuation->load() : -1.0f; }
+
 	// The component volume: gainLF x the volume multiplier
 	float GetVolume() const { return Filter.GetVolume() * VolumeMultiplier; }
 	float GetPitchMultiplier() const { return PitchMultiplier; }
@@ -86,6 +90,9 @@ private:
 
 	// The playback time of the newest component, updated from its OnAudioPlaybackPercentNative. Shared with that delegate, as the component can outlive this struct, and a struct in an array moves
 	TSharedPtr<float> LatestPlaybackTime;
+
+	// Written by the audio thread from VASetReverbSend, created by the first SetReverbSend
+	TSharedPtr<std::atomic<float>, ESPMode::ThreadSafe> MeasuredAttenuation;
 
 	bool bPaused = false;
 

@@ -897,6 +897,9 @@ void AVAWorld::InitializeVAWorld()
 		GroupedReverbPanPresets.Add(PanPreset);
 	}
 
+	GroupedReverbAttenuationSums.Init(0.0f, GroupedReverbCount);
+	GroupedReverbAttenuationCounts.Init(0, GroupedReverbCount);
+
 	SyncMaterials();
 }
 
@@ -1064,6 +1067,8 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GroupedReverbPresets.Empty();
 	GroupedReverbTonePresets.Empty();
 	GroupedReverbPanPresets.Empty();
+	GroupedReverbAttenuationSums.Empty();
+	GroupedReverbAttenuationCounts.Empty();
 
 	if (World)
 	{
@@ -1202,6 +1207,9 @@ void AVAWorld::Tick(float DeltaTime)
 
 		UpdateOneShots();
 
+		// Sources tick before or after this, so each one has reported once since the last update either way
+		UpdateGroupedReverbDistanceGains();
+
 		if (bReverbOnly != bWasReverbOnly)
 		{
 			bWasReverbOnly = bReverbOnly;
@@ -1333,6 +1341,40 @@ float AVAWorld::GetGroupedReverbOutputGainHF(int32 Index) const
 {
 	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
 	return PanPreset ? PanPreset->GetSettings().GainHF : 1.0f;
+}
+
+float AVAWorld::GetGroupedReverbDistanceGain(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
+	return PanPreset ? PanPreset->GetSettings().DistanceGain : 1.0f;
+}
+
+void AVAWorld::ReportGroupedReverbDistanceAttenuation(int32 Index, float Attenuation) const
+{
+	if (!GroupedReverbAttenuationSums.IsValidIndex(Index))
+		return;
+
+	GroupedReverbAttenuationSums[Index] += Attenuation;
+	GroupedReverbAttenuationCounts[Index]++;
+}
+
+void AVAWorld::UpdateGroupedReverbDistanceGains()
+{
+	for (int32 i = 0; i < GroupedReverbAttenuationCounts.Num(); i++)
+	{
+		// Nothing is playing into it, so the last gain is kept while its tail rings out
+		if (GroupedReverbAttenuationCounts[i] == 0)
+			continue;
+
+		const float average = GroupedReverbAttenuationSums[i] / GroupedReverbAttenuationCounts[i];
+		GroupedReverbAttenuationSums[i] = 0.0f;
+		GroupedReverbAttenuationCounts[i] = 0;
+
+		UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(i) ? GroupedReverbPanPresets[i] : nullptr;
+
+		if (PanPreset && PanPreset->GetSettings().DistanceGain != average)
+			PanPreset->SetDistanceGain(average);
+	}
 }
 
 bool AVAWorld::AddEmitterToWorld(AVAEmitter* emitter)

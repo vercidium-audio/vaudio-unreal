@@ -28,11 +28,12 @@ void FVASubmixEffectDirectionalPan::OnProcessAudio(const FSoundEffectSubmixInput
 	if (PendingSettings.GetParams(&NewSettings))
 	{
 		RenderThreadPan = FMath::Clamp(NewSettings.Pan, -1.0f, 1.0f);
-		TargetGain = FMath::Clamp(NewSettings.GainLF, 0.0f, 1.0f);
+		const float gainLF = FMath::Clamp(NewSettings.GainLF, 0.0f, 1.0f);
+		TargetGain = gainLF * FMath::Clamp(NewSettings.DistanceGain, 0.0f, 1.0f);
 
 		// At gainLF 0 the output is silent, so the low pass is left as it was
-		if (TargetGain > 0.0f)
-			LowPass.SetTarget(VAOnePoleCoefficientForGain(FMath::Clamp(NewSettings.GainHF, 0.0f, 1.0f) / TargetGain, NewSettings.HFReference, SampleRate));
+		if (gainLF > 0.0f)
+			LowPass.SetTarget(VAOnePoleCoefficientForGain(FMath::Clamp(NewSettings.GainHF, 0.0f, 1.0f) / gainLF, NewSettings.HFReference, SampleRate));
 	}
 
 	Audio::FAlignedFloatBuffer& InAudioBuffer = *InData.AudioBuffer;
@@ -95,5 +96,12 @@ void UVASubmixEffectDirectionalPanPreset::SetGains(float NewGainLF, float NewGai
 	NewSettings.GainLF = NewGainLF;
 	NewSettings.GainHF = NewGainHF;
 	NewSettings.HFReference = NewHFReference;
+	SetSettings(NewSettings);
+}
+
+void UVASubmixEffectDirectionalPanPreset::SetDistanceGain(float NewDistanceGain)
+{
+	FVASubmixEffectDirectionalPanSettings NewSettings = GetSettings();
+	NewSettings.DistanceGain = NewDistanceGain;
 	SetSettings(NewSettings);
 }

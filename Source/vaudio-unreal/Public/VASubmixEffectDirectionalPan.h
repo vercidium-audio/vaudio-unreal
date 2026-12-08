@@ -26,6 +26,10 @@ struct FVASubmixEffectDirectionalPanSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (ClampMin = "20.0", ClampMax = "20000.0"))
 	float HFReference = 5000.0f;
+
+	// Multiplies the output level: the average distance attenuation of the sounds sending to this submix, as their sends are pre distance attenuation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DistanceGain = 1.0f;
 };
 
 class FVASubmixEffectDirectionalPan : public FSoundEffectSubmix
@@ -74,6 +78,9 @@ public:
 
 	// Convenience wrapper around SetSettings() for updating gains
 	VAUDIOUNREAL_API void SetGains(float NewGainLF, float NewGainHF, float NewHFReference);
+
+	// Convenience wrapper around SetSettings() for updating DistanceGain
+	VAUDIOUNREAL_API void SetDistanceGain(float NewDistanceGain);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FVASubmixEffectDirectionalPanSettings Settings;

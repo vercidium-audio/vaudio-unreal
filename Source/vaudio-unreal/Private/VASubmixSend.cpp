@@ -1,7 +1,8 @@
-// Human-created
+// Human-reviewed
 
 #include "VASubmixSend.h"
 #include "ActiveSound.h"
+#include "Audio.h"
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundSubmix.h"
@@ -25,7 +26,27 @@ static void VASendToActiveSounds(FAudioDevice* AudioDevice, uint64 AudioComponen
 #endif
 }
 
-void VASetReverbSend(UAudioComponent* Component, USoundSubmix* Submix, float SendLevel)
+// The distance attenuation the mixer applies to the sound's dry path, or -1 before its wave instances are created in the audio device's next update. Audio thread only
+static float VAGetDistanceAttenuation(const FActiveSound& ActiveSound)
+{
+	float attenuation = -1.0f;
+
+	for (const TPair<UPTRINT, FWaveInstance*>& pair : ActiveSound.GetWaveInstances())
+	{
+		if (!pair.Value)
+			continue;
+
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+		attenuation = FMath::Max(attenuation, pair.Value->GetDistanceAttenuation());
+#else
+		attenuation = FMath::Max(attenuation, pair.Value->GetDistanceAndOcclusionAttenuation());
+#endif
+	}
+
+	return attenuation;
+}
+
+void VASetReverbSend(UAudioComponent* Component, USoundSubmix* Submix, float SendLevel, const FVAMeasuredAttenuation& MeasuredAttenuation)
 {
 	// Sound not played yet - still waiting for raytracing to complete
 	if (!Component)
@@ -47,9 +68,18 @@ void VASetReverbSend(UAudioComponent* Component, USoundSubmix* Submix, float Sen
 	SubmixSendInfo.DisableManualSendClamp = true;
 #endif
 
-	VASendToActiveSounds(AudioDevice, Component->GetAudioComponentID(), [SubmixSendInfo](FActiveSound& ActiveSound)
+	// Sources push their send every tick, so the measured attenuation follows the sound as it changes
+	VASendToActiveSounds(AudioDevice, Component->GetAudioComponentID(), [SubmixSendInfo, MeasuredAttenuation](FActiveSound& ActiveSound)
 	{
 		ActiveSound.SetSubmixSend(SubmixSendInfo);
+
+		if (!MeasuredAttenuation)
+			return;
+
+		const float attenuation = VAGetDistanceAttenuation(ActiveSound);
+
+		if (attenuation >= 0.0f)
+			MeasuredAttenuation->store(attenuation);
 	});
 }
 

@@ -258,4 +258,10 @@ void VAApplyHandleResults(FVASourcePlayback& playback, VAEmitter* handle, const 
 	// Set after the filter, as the send level is compensated by gainLF
 	if (VAResolveReverbSend(handle, world, groupedReverbIndex, useListenerReverb, logContext, submix, sendLevel))
 		playback.SetReverbSend(submix, sendLevel, groupedReverbIndex >= 0 ? VA_MAX_GROUPED_REVERB_SEND_LEVEL : 1.0f);
+
+	// The send is pre distance attenuation, so the grouped reverb applies it to its output
+	const float attenuation = playback.GetDistanceAttenuation();
+
+	if (world && groupedReverbIndex >= 0 && playback.GetReverbSubmix() && playback.IsPlaying() && attenuation >= 0.0f)
+		world->ReportGroupedReverbDistanceAttenuation(groupedReverbIndex, attenuation);
 }
