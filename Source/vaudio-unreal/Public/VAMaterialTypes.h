@@ -1,0 +1,71 @@
+// AI-created
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "VAMaterialTypes.generated.h"
+
+class AVAWorld;
+class UVAMaterialBase;
+
+UENUM(BlueprintType)
+enum class EVAMaterial : uint8
+{
+	Brick            UMETA(DisplayName = "Brick"),
+	Cloth            UMETA(DisplayName = "Cloth"),
+	Concrete         UMETA(DisplayName = "Concrete"),
+	ConcretePolished UMETA(DisplayName = "Concrete (Polished)"),
+	Dirt             UMETA(DisplayName = "Dirt"),
+	Glass            UMETA(DisplayName = "Glass"),
+	Grass            UMETA(DisplayName = "Grass"),
+	Gravel           UMETA(DisplayName = "Gravel"),
+	Gyprock          UMETA(DisplayName = "Gyprock"),
+	Ice              UMETA(DisplayName = "Ice"),
+	Leaf             UMETA(DisplayName = "Leaf"),
+	Marble           UMETA(DisplayName = "Marble"),
+	Metal            UMETA(DisplayName = "Metal"),
+	Mud              UMETA(DisplayName = "Mud"),
+	Rock             UMETA(DisplayName = "Rock"),
+	Sand             UMETA(DisplayName = "Sand"),
+	Snow             UMETA(DisplayName = "Snow"),
+	Tile             UMETA(DisplayName = "Tile"),
+	Tree             UMETA(DisplayName = "Tree"),
+	Water            UMETA(DisplayName = "Water"),
+	WoodIndoor       UMETA(DisplayName = "Wood (Indoor)"),
+	WoodOutdoor      UMETA(DisplayName = "Wood (Outdoor)"),
+};
+
+// Which of a static mesh's geometry becomes raytracing geometry, matching the Godot vercidium_audio_propagate metadata
+UENUM(BlueprintType)
+enum class EVAPropagateMode : uint8
+{
+	// The mesh's simple collision, or its render triangles if it has none
+	All,
+
+	// Simple collision only
+	Colliders,
+
+	// Static mesh render triangles only
+	Visuals,
+};
+
+// A built-in material, or a material asset from the VAWorld's Materials array
+USTRUCT(BlueprintType)
+struct VAUDIOUNREAL_API FVAMaterialChoice
+{
+	GENERATED_BODY()
+
+	// Optional - overrides Material below with a UVADefaultMaterial or UVACustomMaterial from the VAWorld's Materials array
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio")
+	UVAMaterialBase* MaterialAsset = nullptr;
+
+	// One of the built-in materials, used when MaterialAsset is unset
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "MaterialAsset == nullptr", EditConditionHides))
+	EVAMaterial Material = EVAMaterial::Concrete;
+
+	FVAMaterialChoice() = default;
+	FVAMaterialChoice(EVAMaterial material) : Material(material) {}
+
+	// The SDK material ID in world. Returns false and warns (on reporter, with context appended) if MaterialAsset isn't in its Materials array
+	bool GetMaterialID(const AVAWorld* world, const UObject* reporter, const FString& context, int32& outMaterialID) const;
+};

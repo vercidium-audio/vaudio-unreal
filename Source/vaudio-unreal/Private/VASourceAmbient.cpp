@@ -1,3 +1,5 @@
+// AI-created
+
 #include "VASourceAmbient.h"
 #include "VASourceRelative.h"
 #include "VAEmitterHandle.h"
@@ -13,6 +15,25 @@
 
 extern "C" {
 #include "vaudio.h"
+}
+
+// Returns false while the listener's ambient rays haven't been raytraced yet. A listener without ambient rays has no ambient filter, so the sound plays unmuffled
+static bool GetAmbientGains(VAEmitter* vaListener, float& gainLF, float& gainHF)
+{
+	gainLF = 1.0f;
+	gainHF = 1.0f;
+
+	if (!vaEmitterGetAmbientOcclusionEnabled(vaListener) && !vaEmitterGetAmbientPermeationEnabled(vaListener))
+		return true;
+
+	VALowPassFilter* ambientFilter = vaEmitterGetAmbientFilter(vaListener);
+
+	if (!ambientFilter)
+		return false;
+
+	gainLF = ambientFilter->gainLF;
+	gainHF = ambientFilter->gainHF;
+	return true;
 }
 
 AVASourceAmbient::AVASourceAmbient()
@@ -62,9 +83,10 @@ void AVASourceAmbient::Tick(float DeltaTime)
 
 	// Found every tick, as the VAWorld may begin play after this actor
 	AVAWorld* audioWorld = AVAWorld::Find(this);
-	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(audioWorld, bReverbOnly));
+	if (audioWorld)
+		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 
-	AVAListener* listener = audioWorld ? audioWorld->GetMainListener() : nullptr;
+	AVAListener* listener = audioWorld ? audioWorld->GetCurrentListener() : nullptr;
 
 	// The listener may not have begun play yet
 	if (!listener || !listener->GetVAEmitter())
@@ -79,39 +101,50 @@ void AVASourceAmbient::Tick(float DeltaTime)
 		if (!vaEmitterGetAmbientOcclusionEnabled(vaListener) && !vaEmitterGetAmbientPermeationEnabled(vaListener))
 			VA_WARN_NAMED(TEXT("Will not be muffled as the listener does not cast ambient occlusion or ambient permeation rays"));
 	}
-	VALowPassFilter* AmbientFilter = vaEmitterGetAmbientFilter(vaListener);
+
+	float gainLF, gainHF;
 
 	// Raytracing has not completed yet - don't play the sound
-	if (!AmbientFilter)
+	if (!GetAmbientGains(vaListener, gainLF, gainHF))
 		return;
 
-	Playback.SetFilter(AmbientFilter->gainLF, AmbientFilter->gainHF);
+	Playback.SetFilter(gainLF, gainHF, audioWorld->ReferenceFrequencyHF);
 
 	// Set after the filter, as the send level is compensated by gainLF. Sending gainLF muffles the send's volume like the dry path
 	switch (ReverbSend)
 	{
-	case EVAAmbientReverbSend::ListenerReverbSubmix:
-		AVASourceRelative::ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener, AmbientFilter->gainLF);
-		break;
-	case EVAAmbientReverbSend::Custom:
-		Playback.SetReverbSend(CustomReverbSubmix, CustomReverbSubmix ? AmbientFilter->gainLF : 0.0f);
-		break;
-	default:
-		Playback.SetReverbSend(nullptr, 0.0f);
-		break;
+		case EVAAmbientReverbSend::ListenerReverbSubmix:
+			AVASourceRelative::ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener, gainLF);
+			break;
+		case EVAAmbientReverbSend::Custom:
+			Playback.SetReverbSend(CustomReverbSubmix, CustomReverbSubmix ? gainLF : 0.0f);
+			break;
+		default:
+			Playback.SetReverbSend(nullptr, 0.0f);
+			break;
 	}
 
 	if (bSourcePendingSpawn && IsReadyToPlay())
 		TrySpawnSourceSound();
 }
 
+void AVASourceAmbient::OnAudioWorldEnded()
+{
+	if (Playback.HasLoopingSound())
+		bSourcePendingSpawn = true;
+
+	Playback.Stop();
+}
+
 bool AVASourceAmbient::IsReadyToPlay() const
 {
 	AVAWorld* audioWorld = AVAWorld::Find(this);
-	AVAListener* listener = audioWorld ? audioWorld->GetMainListener() : nullptr;
+	AVAListener* listener = audioWorld ? audioWorld->GetCurrentListener() : nullptr;
 	VAEmitter* vaListener = listener ? listener->GetVAEmitter() : nullptr;
 
-	if (!vaListener || !vaEmitterGetAmbientFilter(vaListener))
+	float gainLF, gainHF;
+
+	if (!vaListener || !GetAmbientGains(vaListener, gainLF, gainHF))
 		return false;
 
 	// Waits for the listener's reverb, so the sound never plays through the submix's default reverb

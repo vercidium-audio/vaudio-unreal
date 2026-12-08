@@ -1,6 +1,7 @@
+// AI-created
+
 #include "VAWorld.h"
 #include "VAEngineCompat.h"
-#include "VAMaterialComponent.h"
 #include "VAMeshMaterialUserData.h"
 #include "VAConstants.h"
 #include "VALog.h"
@@ -8,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Components/ShapeComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
@@ -17,8 +19,12 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelStreaming.h"
+#include "Materials/MaterialInterface.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeDataAccess.h"
+#include "LandscapeProxy.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Engine/Engine.h"
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0) && !WITH_CHAOS
 #include "DynamicMeshBuilder.h"
@@ -44,96 +50,33 @@ extern "C" {
 #include "vaudio.h"
 }
 
-// The attach parent, or for an unattached actor in a level instance's level, the level instance that placed it
-static AActor* GetMaterialParent(AActor* actor)
+// The component's body setup if it has simple collision, which the component uses rather than its render triangles. A spline mesh has its own, already bent along its spline
+static UBodySetup* GetSimpleCollision(const UStaticMeshComponent* meshComponent)
 {
-	if (AActor* parent = actor->GetAttachParentActor())
-		return parent;
+	UBodySetup* bodySetup = meshComponent && meshComponent->GetStaticMesh() ? const_cast<UStaticMeshComponent*>(meshComponent)->GetBodySetup() : nullptr;
 
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	return nullptr;
-#else
-	UWorld* world = actor->GetWorld();
-	ULevelInstanceSubsystem* subsystem = world ? world->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
-	return subsystem ? Cast<AActor>(subsystem->GetOwningLevelInstance(actor->GetLevel())) : nullptr;
-#endif
+	if (!bodySetup)
+		return nullptr;
+
+	const FKAggregateGeom& agg = bodySetup->AggGeom;
+	return agg.SphylElems.Num() > 0 || agg.SphereElems.Num() > 0 || agg.BoxElems.Num() > 0 || agg.ConvexElems.Num() > 0 ? bodySetup : nullptr;
 }
 
-// The unattached actors in a loaded and visible level instance's level that don't have their own VAMaterialComponent. Nothing if the level isn't visible yet
-static void ForEachLevelInstanceRoot(AActor* instance, TFunctionRef<void(AActor*)> operation)
+// Bends mesh-space vertices along a spline mesh's spline into component space, like the engine bends its render mesh and collision
+static void BendAlongSpline(const USplineMeshComponent* spline, TArray<FVector>& vertices)
 {
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-	ILevelInstanceInterface* levelInstance = Cast<ILevelInstanceInterface>(instance);
-	UWorld* world = instance->GetWorld();
-	ULevelInstanceSubsystem* subsystem = world ? world->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
-	ULevel* level = levelInstance && subsystem ? subsystem->GetLevelInstanceLevel(levelInstance) : nullptr;
+	const int32 forwardAxis = (int32)spline->ForwardAxis;
 
-	// Its actors are added once, from AVAWorld::OnLevelAddedToWorld, if it's loaded but not yet added to the world
-	if (!level || !level->bIsVisible)
-		return;
-
-	for (AActor* actor : level->Actors)
+	for (FVector& vertex : vertices)
 	{
-		if (IsValid(actor) && !actor->GetAttachParentActor() && !actor->FindComponentByClass<UVAMaterialComponent>())
-			operation(actor);
+		FTransform slice = spline->CalcSliceTransform((float)vertex[forwardAxis]);
+		vertex[forwardAxis] = 0.0;
+		vertex = slice.TransformPosition(vertex);
 	}
-#endif
 }
 
-// Walk the attach-parent chain (and out of level instances) to find the nearest UVAMaterialComponent.
-static UVAMaterialComponent* FindMaterialInChain(AActor* Actor)
-{
-	for (AActor* actor = Actor; actor != nullptr; actor = GetMaterialParent(actor))
-	{
-		UVAMaterialComponent* materialComponent = actor->FindComponentByClass<UVAMaterialComponent>();
-
-		if (materialComponent)
-			return materialComponent;
-	}
-	return nullptr;
-}
-
-// Fills Owner, PropagateMode and MeshLOD, and returns the mesh's VAMeshMaterial if it's what the component uses. The actor's own VAMaterialComponent beats the mesh's VAMeshMaterial, which beats one inherited from an attach parent or level instance. Owner is null if nothing adds the component
-static const UVAMeshMaterialUserData* ResolvePrimitiveOwner(UVAMaterialComponent* source, UActorComponent* component, FVAPrimitiveSettings& outSettings)
-{
-	UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
-	bool ownSource = source && source->GetOwner() == component->GetOwner();
-	const UVAMeshMaterialUserData* meshDefault = meshComponent && !ownSource ? UVAMeshMaterialUserData::Find(meshComponent->GetStaticMesh()) : nullptr;
-
-	if (meshDefault)
-	{
-		// Bound to the mesh component rather than a source, so it outlives an inherited source's removal
-		outSettings.Owner = meshComponent;
-		outSettings.PropagateMode = meshDefault->PropagateMode;
-		outSettings.MeshLOD = meshDefault->MeshLOD;
-		return meshDefault;
-	}
-
-	outSettings.Owner = source;
-
-	if (source)
-	{
-		outSettings.PropagateMode = source->PropagateMode;
-		outSettings.MeshLOD = source->MeshLOD;
-	}
-
-	return nullptr;
-}
-
-// True if this mesh would use its simple collision rather than its render triangles
-static bool HasSimpleCollision(UStaticMesh* Mesh)
-{
-	UBodySetup* BodySetup = Mesh ? Mesh->GetBodySetup() : nullptr;
-
-	if (!BodySetup)
-		return false;
-
-	const FKAggregateGeom& Agg = BodySetup->AggGeom;
-	return Agg.SphylElems.Num() > 0 || Agg.SphereElems.Num() > 0 || Agg.BoxElems.Num() > 0 || Agg.ConvexElems.Num() > 0;
-}
-
-// One LOD's triangle-list vertices in mesh space, i.e. vertices[i] is triangle-list index i. False if the mesh has no CPU render data, e.g. in a cooked build
-static bool GetRenderVertices(UStaticMesh* mesh, int32 lod, TArray<FVAVector3f>& vertices)
+// One LOD's triangle-list vertices in mesh space, section by section, and the material slot (StaticMaterials index) of each triangle. False if the mesh has no CPU render data, e.g. in a cooked build
+static bool GetRenderTriangles(UStaticMesh* mesh, int32 lod, TArray<FVAVector3f>& vertices, TArray<int32>& triangleSlots)
 {
 	FStaticMeshRenderData* renderData = mesh->GetRenderData();
 
@@ -152,11 +95,23 @@ static bool GetRenderVertices(UStaticMesh* mesh, int32 lod, TArray<FVAVector3f>&
 		return false;
 
 	vertices.Reset(indices.Num());
+	triangleSlots.Reset(indices.Num() / 3);
 
-	for (uint32 index : indices)
-		vertices.Add(lodResources.VertexBuffers.PositionVertexBuffer.VertexPosition(index));
+	// Each section is one material slot's slice of the index buffer
+	for (const FStaticMeshSection& section : lodResources.Sections)
+	{
+		int32 end = FMath::Min((int32)section.FirstIndex + (int32)section.NumTriangles * 3, indices.Num());
 
-	return true;
+		for (int32 i = section.FirstIndex; i + 2 < end; i += 3)
+		{
+			for (int32 corner = 0; corner < 3; corner++)
+				vertices.Add(lodResources.VertexBuffers.PositionVertexBuffer.VertexPosition(indices[i + corner]));
+
+			triangleSlots.Add(section.MaterialIndex);
+		}
+	}
+
+	return vertices.Num() > 0;
 }
 
 const FVABakedMesh* AVAWorld::FindBakedMesh(const UStaticMesh* mesh, int32 lod) const
@@ -168,12 +123,9 @@ const FVABakedMesh* AVAWorld::FindBakedMesh(const UStaticMesh* mesh, int32 lod) 
 #if WITH_EDITOR
 using FVABakeVisitor = TFunctionRef<void(AActor*, UStaticMeshComponent*, UStaticMesh*, int32)>;
 
-// Calls visit for each of the actor's mesh components that add their render triangles, with the LOD they use
-static void ForEachBakeTargetOnActor(AActor* actor, FVABakeVisitor visit)
+// Calls visit for each of the actor's mesh components that add their render triangles, with the LOD they use. Every triangle is baked, whichever slots are ignored, so cooked builds can resolve the slots again
+static void ForEachBakeTargetOnActor(const AVAWorld* vaWorld, AActor* actor, FVABakeVisitor visit)
 {
-	// Null if this actor (or its attach-parent chain) has no UVAMaterialComponent, in which case only mesh defaults are baked. A level has one VAWorld, so every material component belongs to this one
-	UVAMaterialComponent* materialComponent = FindMaterialInChain(actor);
-
 	TArray<UStaticMeshComponent*> meshComponents;
 	actor->GetComponents<UStaticMeshComponent>(meshComponents);
 
@@ -181,13 +133,12 @@ static void ForEachBakeTargetOnActor(AActor* actor, FVABakeVisitor visit)
 	{
 		UStaticMesh* mesh = meshComponent->GetStaticMesh();
 		FVAPrimitiveSettings settings;
-		ResolvePrimitiveOwner(materialComponent, meshComponent, settings);
 
-		if (!mesh || !settings.Owner || settings.PropagateMode == EVAPropagateMode::Colliders)
+		if (!vaWorld->ResolvePrimitiveSettings(meshComponent, settings) || settings.PropagateMode == EVAPropagateMode::Colliders)
 			continue;
 
 		// Meshes with simple collision use it instead of their triangles, unless only visuals are added
-		if (HasSimpleCollision(mesh) && settings.PropagateMode != EVAPropagateMode::Visuals)
+		if (GetSimpleCollision(meshComponent) && settings.PropagateMode != EVAPropagateMode::Visuals)
 			continue;
 
 		visit(actor, meshComponent, mesh, settings.MeshLOD);
@@ -195,7 +146,7 @@ static void ForEachBakeTargetOnActor(AActor* actor, FVABakeVisitor visit)
 }
 
 // Calls visit for every mesh component BakeGeometry bakes, in every loaded actor, including those in sublevels hidden in the editor. With loadAll, level instances that aren't loaded are loaded for the call and unloaded after, and so is every World Partition actor
-static void ForEachBakeTarget(UWorld* world, bool loadAll, FVABakeVisitor visit)
+static void ForEachBakeTarget(const AVAWorld* vaWorld, UWorld* world, bool loadAll, FVABakeVisitor visit)
 {
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	ULevelInstanceSubsystem* levelInstances = world->GetSubsystem<ULevelInstanceSubsystem>();
@@ -203,7 +154,7 @@ static void ForEachBakeTarget(UWorld* world, bool loadAll, FVABakeVisitor visit)
 
 	TFunction<void(AActor*)> visitActor = [&](AActor* actor)
 	{
-		ForEachBakeTargetOnActor(actor, visit);
+		ForEachBakeTargetOnActor(vaWorld, actor, visit);
 
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		// A loaded level instance's actors are already in the world's levels
@@ -274,7 +225,7 @@ void AVAWorld::BakeGeometry()
 	TSet<TPair<FSoftObjectPath, int32>> visited;
 	int32 placements = 0;
 
-	ForEachBakeTarget(world, true, [&](AActor* actor, UStaticMeshComponent* meshComponent, UStaticMesh* mesh, int32 lod)
+	ForEachBakeTarget(this, world, true, [&](AActor* actor, UStaticMeshComponent* meshComponent, UStaticMesh* mesh, int32 lod)
 	{
 		placements++;
 
@@ -288,7 +239,7 @@ void AVAWorld::BakeGeometry()
 		baked.Mesh = mesh;
 		baked.LOD = lod;
 
-		if (!GetRenderVertices(mesh, lod, baked.Vertices))
+		if (!GetRenderTriangles(mesh, lod, baked.Vertices, baked.TriangleSlots))
 		{
 			VA_WARN_NAMED(TEXT("Mesh '%s' (first used by '%s') has no render data in-editor, skipping"), *mesh->GetPathName(), *VAActorName(actor));
 			return;
@@ -313,13 +264,14 @@ bool AVAWorld::IsBakedGeometryStale(FString* OutReason) const
 	TSet<TPair<FSoftObjectPath, int32>> used;
 	FString reason;
 
-	ForEachBakeTarget(world, false, [&](AActor* actor, UStaticMeshComponent* meshComponent, UStaticMesh* mesh, int32 lod)
+	ForEachBakeTarget(this, world, false, [&](AActor* actor, UStaticMeshComponent* meshComponent, UStaticMesh* mesh, int32 lod)
 	{
 		used.Add(MakeTuple(FSoftObjectPath(mesh), lod));
 		TArray<FVAVector3f> vertices;
+		TArray<int32> triangleSlots;
 
 		// A mesh with no render data can't be baked or compared, and is what the bake is for
-		if (reason.IsEmpty() && !FindBakedMesh(mesh, lod) && GetRenderVertices(mesh, lod, vertices))
+		if (reason.IsEmpty() && !FindBakedMesh(mesh, lod) && GetRenderTriangles(mesh, lod, vertices, triangleSlots))
 			reason = FString::Printf(TEXT("'%s' LOD %d (used by '%s'.'%s') isn't baked"), *mesh->GetPathName(), lod, *VAActorName(actor), *meshComponent->GetName());
 	});
 
@@ -328,9 +280,10 @@ bool AVAWorld::IsBakedGeometryStale(FString* OutReason) const
 	{
 		UStaticMesh* mesh = baked.Mesh.Get();
 		TArray<FVAVector3f> vertices;
+		TArray<int32> triangleSlots;
 
-		if (reason.IsEmpty() && mesh && GetRenderVertices(mesh, baked.LOD, vertices) && vertices != baked.Vertices)
-			reason = FString::Printf(TEXT("'%s' LOD %d has changed since it was baked (%d baked triangles, %d now)"), *mesh->GetPathName(), baked.LOD, baked.Vertices.Num() / 3, vertices.Num() / 3);
+		if (reason.IsEmpty() && mesh && GetRenderTriangles(mesh, baked.LOD, vertices, triangleSlots) && (vertices != baked.Vertices || triangleSlots != baked.TriangleSlots))
+			reason = FString::Printf(TEXT("'%s' LOD %d has changed since it was baked (%d baked triangles, %d now, or its material slots changed)"), *mesh->GetPathName(), baked.LOD, baked.Vertices.Num() / 3, vertices.Num() / 3);
 	}
 
 	// World Partition only checks loaded actors, so an unused entry may just be in an unloaded cell
@@ -370,54 +323,6 @@ void AVAWorld::PreSave(FObjectPreSaveContext ObjectSaveContext)
 }
 #endif
 
-void AVAWorld::AddMaterialPrimitives(UVAMaterialComponent* source)
-{
-	AActor* owner = source->GetOwner();
-
-	if (!owner)
-		return;
-
-	// Safe to call again, e.g. if the component is re-registered. Mesh defaults in the tree are bound to their mesh component, not this source, so they're dropped by the tree before being added again
-	TSet<AActor*> tree;
-	CollectActorTree(owner, tree);
-	ForgetMaterialSource(source, tree);
-	MaterialSources.Add(source);
-	AddActorTree(owner, source);
-}
-
-void AVAWorld::RemoveMaterialPrimitives(UVAMaterialComponent* source)
-{
-	// While the actor lives, its tree is added again with the material it inherits (or only its mesh defaults). Otherwise the tree's mesh defaults are bound to their mesh components, so they stay
-	AActor* owner = source->GetOwner();
-	bool readd = World && owner && owner->HasActorBegunPlay() && !owner->IsActorBeingDestroyed();
-	TSet<AActor*> tree;
-
-	if (readd)
-		CollectActorTree(owner, tree);
-
-	ForgetMaterialSource(source, tree);
-
-	if (!readd)
-		return;
-
-	// The removed component is still on the actor, so the chain is searched from its parent
-	AActor* parent = GetMaterialParent(owner);
-	UVAMaterialComponent* inherited = parent ? FindMaterialInChain(parent) : nullptr;
-	AddActorTree(owner, inherited && inherited->GetAudioWorld() == this ? inherited : nullptr);
-}
-
-void AVAWorld::ForgetMaterialSource(UVAMaterialComponent* source, const TSet<AActor*>& tree)
-{
-	MaterialSources.Remove(source);
-	LevelInstanceSources.RemoveAll([source](const TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<UVAMaterialComponent>>& entry) { return entry.Value.Get() == source; });
-
-	RemoveBindings([source, &tree](const FVAPrimitiveBinding& binding)
-	{
-		USceneComponent* component = binding.Component.Get();
-		return binding.Source.Get() == source || (component && tree.Contains(component->GetOwner()));
-	});
-}
-
 void AVAWorld::CollectActorTree(AActor* actor, TSet<AActor*>& tree)
 {
 	TArray<AActor*> pending = { actor };
@@ -427,14 +332,10 @@ void AVAWorld::CollectActorTree(AActor* actor, TSet<AActor*>& tree)
 		AActor* current = pending.Pop();
 		tree.Add(current);
 
+		// 4.27's GetAttachedActors can't recurse
 		TArray<AActor*> children;
 		current->GetAttachedActors(children);
-
-		for (AActor* child : children)
-			if (!child->FindComponentByClass<UVAMaterialComponent>())
-				pending.Add(child);
-
-		ForEachLevelInstanceRoot(current, [&pending](AActor* root) { pending.Add(root); });
+		pending.Append(children);
 	}
 }
 
@@ -444,19 +345,8 @@ void AVAWorld::RebuildPrimitives()
 		return;
 
 	RemoveBindings([](const FVAPrimitiveBinding&) { return true; });
-	LevelInstanceSources.Empty();
-
-	for (auto it = MaterialSources.CreateIterator(); it; ++it)
-	{
-		UVAMaterialComponent* source = it->Get();
-
-		if (source && source->GetOwner())
-			AddActorTree(source->GetOwner(), source);
-		else
-			it.RemoveCurrent();
-	}
-
-	AddWorldMeshDefaults();
+	ClearMaterialCache();
+	AddWorldGeometry();
 }
 
 void AVAWorld::SetCollisionObjectTypes(const TArray<TEnumAsByte<ECollisionChannel>>& objectTypes)
@@ -495,72 +385,18 @@ void AVAWorld::SyncPrimitive(AActor* actor)
 		return component && tree.Contains(component->GetOwner());
 	});
 
-	UVAMaterialComponent* source = FindMaterialInChain(actor);
+	// It's the explicit way to apply changes, e.g. a map entry set from a Blueprint, so nothing stale is reused
+	ClearMaterialCache();
 
-	// With no source, only mesh defaults are added again
-	if (!source || source->GetAudioWorld() == this)
-		AddActorTree(actor, source);
-}
-
-void AVAWorld::AddActorTree(AActor* actor, UVAMaterialComponent* source)
-{
-	AddActorPrimitives(actor, source);
-
-	TArray<AActor*> children;
-	actor->GetAttachedActors(children);
-
-	for (AActor* child : children)
-	{
-		// Adds its own geometry from its own BeginPlay
-		if (child->FindComponentByClass<UVAMaterialComponent>())
-			continue;
-
-		AddActorTree(child, source);
-	}
-
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-	if (Cast<ILevelInstanceInterface>(actor))
-		AddLevelInstanceContents(actor, source);
-#endif
-}
-
-void AVAWorld::AddLevelInstanceContents(AActor* instance, UVAMaterialComponent* source)
-{
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-	if (source)
-	{
-		TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<UVAMaterialComponent>> entry(instance, source);
-		LevelInstanceSources.AddUnique(entry);
-	}
-
-	ForEachLevelInstanceRoot(instance, [this, source](AActor* root) { AddActorTree(root, source); });
-#endif
+	for (AActor* member : tree)
+		AddActorGeometry(member);
 }
 
 void AVAWorld::OnLevelAddedToWorld(ULevel* level, UWorld* world)
 {
-	if (world != GetWorld() || !World)
-		return;
-
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
-	LevelInstanceSources.RemoveAll([](const TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<UVAMaterialComponent>>& entry) { return !entry.Key.IsValid() || !entry.Value.IsValid(); });
-
-	if (ULevelInstanceSubsystem* subsystem = world->GetSubsystem<ULevelInstanceSubsystem>())
-	{
-		// Copied, as adding the level's actors can reach nested level instances
-		for (const TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<UVAMaterialComponent>>& entry : TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<UVAMaterialComponent>>>(LevelInstanceSources))
-		{
-			AActor* instance = entry.Key.Get();
-			UVAMaterialComponent* source = entry.Value.Get();
-
-			if (instance && source && subsystem->GetLevelInstanceLevel(Cast<ILevelInstanceInterface>(instance)) == level)
-				ForEachLevelInstanceRoot(instance, [this, source](AActor* root) { AddActorTree(root, source); });
-		}
-	}
-#endif
-
 	// Streamed sublevels, World Partition cells and level instances
-	AddMeshDefaultLevel(level);
+	if (world == GetWorld() && World)
+		AddLevelGeometry(level);
 }
 
 void AVAWorld::OnActorSpawned(AActor* actor)
@@ -568,7 +404,7 @@ void AVAWorld::OnActorSpawned(AActor* actor)
 	PendingSpawnedActors.Add(actor);
 }
 
-void AVAWorld::AddSpawnedMeshDefaults()
+void AVAWorld::AddSpawnedGeometry()
 {
 	if (PendingSpawnedActors.Num() == 0)
 		return;
@@ -577,131 +413,472 @@ void AVAWorld::AddSpawnedMeshDefaults()
 
 	for (const TWeakObjectPtr<AActor>& actor : spawned)
 		if (AActor* alive = actor.Get())
-			AddMeshDefaultActor(alive);
+			AddActorGeometry(alive);
 }
 
-void AVAWorld::AddWorldMeshDefaults()
+void AVAWorld::AddWorldGeometry()
 {
 	if (!World)
 		return;
 
 	for (ULevel* level : GetWorld()->GetLevels())
 		if (level && level->bIsVisible)
-			AddMeshDefaultLevel(level);
+			AddLevelGeometry(level);
 }
 
-void AVAWorld::AddMeshDefaultLevel(ULevel* level)
+void AVAWorld::AddLevelGeometry(ULevel* level)
 {
 	for (AActor* actor : level->Actors)
-		AddMeshDefaultActor(actor);
+		AddActorGeometry(actor);
 }
 
-void AVAWorld::AddMeshDefaultActor(AActor* actor)
+// Whether a component is a kind that can become raytracing geometry, whatever its materials
+static bool IsGeometryComponent(const UActorComponent* component)
+{
+	const UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
+	return (meshComponent && meshComponent->GetStaticMesh()) || Cast<UShapeComponent>(component) || Cast<ULandscapeHeightfieldCollisionComponent>(component);
+}
+
+#if WITH_EDITOR
+FBox AVAWorld::GetLevelGeometryBounds() const
+{
+	FBox bounds(ForceInit);
+	UWorld* world = GetWorld();
+
+	if (!world)
+		return bounds;
+
+	for (TActorIterator<AActor> it(world); it; ++it)
+	{
+		// Other VAWorlds' bounds boxes are shape components too. Lights, reflection captures and sky spheres aren't level bounds relevant
+		if (!IsValid(*it) || it->IsA<AVAWorld>() || !it->IsLevelBoundsRelevant())
+			continue;
+
+		// Sky sphere meshes (e.g. BP_Sky_Sphere's) and other decorative meshes have no collision
+		for (UActorComponent* component : it->GetComponents())
+			if (IsGeometryComponent(component) && component->IsRegistered() && Cast<UPrimitiveComponent>(component)->IsCollisionEnabled())
+				bounds += Cast<UPrimitiveComponent>(component)->Bounds.GetBox();
+	}
+
+	return bounds;
+}
+
+FVector AVAWorld::GetFitBoundsInset(const FVector& size) const
+{
+	const float meter = 1.0f / MetersPerUnit;
+	FVector inset;
+
+	for (int32 axis = 0; axis < 2; axis++)
+		inset[axis] = size[axis] >= meter * 3.0f ? meter : 0.0f;
+
+	// Grow Z instead, so the bounds sit a bit above and below a landscape
+	inset.Z = -meter;
+	return inset;
+}
+
+void AVAWorld::FitBoundsToLevel()
+{
+	FBox bounds = GetLevelGeometryBounds();
+
+	if (!bounds.IsValid)
+	{
+		VA_WARN_NAMED(TEXT("The level has no static meshes, shapes or landscapes to fit the bounds to"));
+		return;
+	}
+
+	// Inset X and Y so rays can't travel around the outside of the level, and grow Z by 1 m above and below
+	const FVector inset = GetFitBoundsInset(bounds.GetSize());
+	bounds.Min += inset;
+	bounds.Max -= inset;
+
+	Modify();
+	SetBoundsSize(bounds.GetSize());
+	SetActorLocation(bounds.Min);
+}
+#endif
+
+void AVAWorld::AddActorGeometry(AActor* actor)
 {
 	if (!IsValid(actor) || actor->IsActorBeingDestroyed())
 		return;
 
-	bool hasMeshDefault = false;
+	bool hasGeometry = false;
 
 	for (UActorComponent* component : actor->GetComponents())
 	{
-		UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
-
-		if (!meshComponent || !UVAMeshMaterialUserData::Find(meshComponent->GetStaticMesh()))
+		if (!IsGeometryComponent(component))
 			continue;
 
-		// Already added, by an earlier scan or a VAMaterialComponent's tree
-		if (PrimitiveBindingsByComponent.Contains(meshComponent))
+		// Already added by an earlier scan
+		if (PrimitiveBindingsByComponent.Contains(Cast<USceneComponent>(component)))
 			return;
 
-		hasMeshDefault = true;
+		hasGeometry = true;
 	}
 
-	// A VAMaterialComponent in the chain adds the actor itself, applying its mesh defaults
-	if (hasMeshDefault && !FindMaterialInChain(actor))
-		AddActorPrimitives(actor, nullptr);
+	if (hasGeometry)
+		AddActorPrimitives(actor);
 }
 
-void AVAWorld::AddActorPrimitives(AActor* actor, UVAMaterialComponent* source)
+void AVAWorld::AddActorPrimitives(AActor* actor)
 {
-	// Destroyed or streamed-out geometry stops affecting raytracing, including inherited child actors that end play before their parent
-	actor->OnEndPlay.AddUniqueDynamic(this, &AVAWorld::OnGeometryActorEndPlay);
+	int32 previousCount = PrimitiveBindings.Num();
 
 	for (UActorComponent* component : actor->GetComponents())
+		AddComponentPrimitives(component);
+
+	// Destroyed or streamed-out geometry stops affecting raytracing
+	if (PrimitiveBindings.Num() > previousCount)
+		actor->OnEndPlay.AddUniqueDynamic(this, &AVAWorld::OnGeometryActorEndPlay);
+}
+
+void AVAWorld::AddComponentPrimitives(UActorComponent* component)
+{
+	FVAPrimitiveSettings settings;
+
+	// Shapes are colliders whose material is their physical material
+	if (UShapeComponent* shape = Cast<UShapeComponent>(component))
 	{
-		FVAPrimitiveSettings settings;
-
-		if (UShapeComponent* shape = Cast<UShapeComponent>(component))
-		{
-			// Shapes only ever use a VAMaterialComponent, so this is checked before resolving their material
-			if (!source || source->PropagateMode == EVAPropagateMode::Visuals || !PassesCollisionFilter(shape))
-				continue;
-
-			if (!ResolvePrimitiveSettings(source, shape, settings))
-			{
-				ActorsWithInvalidMaterials.AddUnique(VAActorName(actor));
-				continue;
-			}
-
+		if (PassesCollisionFilter(shape) && ResolveCollisionMaterial(shape->BodyInstance, shape->GetBodySetup(), settings.MaterialId))
 			AddShapePrimitive(shape, settings);
-		}
-		else if (UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component))
+
+		return;
+	}
+
+	// One heightmap per landscape component, with the landscape's default physical material, as a heightmap has one material and can't follow its painted layers
+	if (ULandscapeHeightfieldCollisionComponent* landscapeComponent = Cast<ULandscapeHeightfieldCollisionComponent>(component))
+	{
+		ALandscapeProxy* landscape = landscapeComponent->GetLandscapeProxy();
+
+		if (landscape && ResolveBodyMaterial(landscape->DefaultPhysMaterial, settings.MaterialId))
 		{
-			if (!ResolvePrimitiveSettings(source, meshComponent, settings))
-			{
-				ActorsWithInvalidMaterials.AddUnique(VAActorName(actor));
-				continue;
-			}
-
-			if (!settings.Owner)
-				continue;
-
-			// Foliage, PCG and other instanced meshes add one copy of the mesh per instance
-			if (UInstancedStaticMeshComponent* instanced = Cast<UInstancedStaticMeshComponent>(meshComponent))
-			{
-				for (int32 i = 0; i < instanced->GetInstanceCount(); i++)
-				{
-					FTransform instanceTransform;
-
-					if (instanced->GetInstanceTransform(i, instanceTransform, false))
-						AddStaticMeshPrimitives(instanced, settings, instanceTransform);
-				}
-			}
-			else
-			{
-				AddStaticMeshPrimitives(meshComponent, settings, FTransform::Identity);
-			}
-		}
-		else if (ULandscapeHeightfieldCollisionComponent* landscapeComponent = Cast<ULandscapeHeightfieldCollisionComponent>(component))
-		{
-			if (!source)
-				continue;
-
-			if (!ResolvePrimitiveSettings(source, landscapeComponent, settings))
-			{
-				ActorsWithInvalidMaterials.AddUnique(VAActorName(actor));
-				continue;
-			}
-
+			settings.PropagateMode = EVAPropagateMode::All;
 			AddLandscapePrimitive(landscapeComponent, settings);
 		}
+
+		return;
+	}
+
+	UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
+	bool invalid = false;
+
+	if (!meshComponent || !ResolvePrimitiveSettings(meshComponent, settings, &invalid))
+	{
+		if (invalid)
+			ActorsWithInvalidMaterials.AddUnique(VAActorName(component->GetOwner()));
+
+		return;
+	}
+
+	// Foliage, PCG and other instanced meshes add one copy of the mesh per instance
+	if (UInstancedStaticMeshComponent* instanced = Cast<UInstancedStaticMeshComponent>(meshComponent))
+	{
+		for (int32 i = 0; i < instanced->GetInstanceCount(); i++)
+		{
+			FTransform instanceTransform;
+
+			if (instanced->GetInstanceTransform(i, instanceTransform, false))
+				AddStaticMeshPrimitives(instanced, settings, instanceTransform);
+		}
+	}
+	else
+	{
+		AddStaticMeshPrimitives(meshComponent, settings, FTransform::Identity);
 	}
 }
 
-bool AVAWorld::ResolvePrimitiveSettings(UVAMaterialComponent* source, UActorComponent* component, FVAPrimitiveSettings& outSettings) const
+void AVAWorld::RefreshMeshDefaults(const UStaticMesh* mesh)
 {
-	if (const UVAMeshMaterialUserData* meshDefault = ResolvePrimitiveOwner(source, component, outSettings))
+	if (!World || !mesh)
+		return;
+
+	TArray<UStaticMeshComponent*> affected;
+
+	for (ULevel* level : GetWorld()->GetLevels())
 	{
-		outSettings.bUseFlatTransmission = meshDefault->bUseFlatTransmission;
-		return meshDefault->GetMaterialId(this, component->GetOwner(), outSettings.MaterialId);
+		if (!level || !level->bIsVisible)
+			continue;
+
+		for (AActor* actor : level->Actors)
+		{
+			if (!IsValid(actor) || actor->IsActorBeingDestroyed())
+				continue;
+
+			for (UActorComponent* component : actor->GetComponents())
+			{
+				UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
+
+				if (meshComponent && meshComponent->GetStaticMesh() == mesh)
+					affected.Add(meshComponent);
+			}
+		}
 	}
 
-	// No source and no mesh default, so nothing is added
-	if (!source)
+	if (affected.Num() == 0)
+		return;
+
+	RemoveBindings([&affected](const FVAPrimitiveBinding& binding)
+	{
+		USceneComponent* component = binding.Component.Get();
+		return component && affected.Contains(component);
+	});
+
+	// Added again with the mesh's current VAMeshMaterial and material slots, or not at all if nothing matches any more
+	for (UStaticMeshComponent* meshComponent : affected)
+	{
+		int32 previousCount = PrimitiveBindings.Num();
+		AddComponentPrimitives(meshComponent);
+
+		if (PrimitiveBindings.Num() > previousCount)
+			meshComponent->GetOwner()->OnEndPlay.AddUniqueDynamic(this, &AVAWorld::OnGeometryActorEndPlay);
+	}
+}
+
+int32 AVAWorld::ResolveSlotMaterial(const UMaterialInterface* renderMaterial, int32 fallbackID) const
+{
+	if (!renderMaterial)
+		return fallbackID;
+
+	// Before play, Materials can still change the custom IDs, so nothing is cached
+	const int32* cached = World ? RenderMaterialCache.Find(TObjectKey<UMaterialInterface>(renderMaterial)) : nullptr;
+	int32 materialID = INDEX_NONE;
+
+	if (cached)
+	{
+		materialID = *cached;
+	}
+	else
+	{
+		// Instances without their own physical material use their parent's
+		if (!ResolveRenderMaterial(renderMaterial, materialID) && !ResolveBodyMaterial(renderMaterial->GetPhysicalMaterial(), materialID))
+			materialID = INDEX_NONE;
+
+		if (World)
+			RenderMaterialCache.Add(TObjectKey<UMaterialInterface>(renderMaterial), materialID);
+	}
+
+	return materialID != INDEX_NONE ? materialID : fallbackID;
+}
+
+bool AVAWorld::ResolveBodyMaterial(const UPhysicalMaterial* physicalMaterial, int32& outMaterialID) const
+{
+	if (!physicalMaterial)
+		return false;
+
+	const int32* cached = World ? PhysicalMaterialCache.Find(TObjectKey<UPhysicalMaterial>(physicalMaterial)) : nullptr;
+	int32 materialID = INDEX_NONE;
+
+	if (cached)
+		materialID = *cached;
+	else if (!ResolvePhysicalMaterial(physicalMaterial, materialID))
+		materialID = INDEX_NONE;
+
+	if (!cached && World)
+		PhysicalMaterialCache.Add(TObjectKey<UPhysicalMaterial>(physicalMaterial), materialID);
+
+	if (materialID == INDEX_NONE)
+		return false;
+
+	outMaterialID = materialID;
+	return true;
+}
+
+bool AVAWorld::ResolveCollisionMaterial(const FBodyInstance& bodyInstance, const UBodySetup* bodySetup, int32& outMaterialID) const
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// 4.27 has no getter for the override. With no owner or body setup, the engine's lookup returns the override, else the default physical material, which is never matched
+	UPhysicalMaterial* overrideMaterial = FBodyInstance::GetSimplePhysicalMaterial(&bodyInstance, nullptr, nullptr);
+
+	if (GEngine && overrideMaterial == GEngine->DefaultPhysMaterial)
+		overrideMaterial = nullptr;
+#else
+	UPhysicalMaterial* overrideMaterial = bodyInstance.GetPhysMaterialOverride();
+#endif
+
+	if (overrideMaterial)
+		return ResolveBodyMaterial(overrideMaterial, outMaterialID);
+
+	return bodySetup && ResolveBodyMaterial(bodySetup->PhysMaterial, outMaterialID);
+}
+
+bool AVAWorld::ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponent, FVAPrimitiveSettings& outSettings, bool* outInvalid) const
+{
+	if (outInvalid)
+		*outInvalid = false;
+
+	UStaticMesh* mesh = meshComponent ? meshComponent->GetStaticMesh() : nullptr;
+
+	if (!mesh)
+		return false;
+
+	const UVAMeshMaterialUserData* meshDefault = UVAMeshMaterialUserData::Find(mesh);
+	const UObject* reporter = meshComponent->GetOwner();
+	int32 defaultID = INDEX_NONE;
+	outSettings = FVAPrimitiveSettings();
+
+	if (meshDefault)
+	{
+		outSettings.PropagateMode = meshDefault->PropagateMode;
+		outSettings.MeshLOD = meshDefault->MeshLOD;
+		outSettings.bUseFlatTransmission = meshDefault->bUseFlatTransmission;
+
+		if (!meshDefault->GetMaterialID(this, reporter, defaultID) || !meshDefault->GetPermeationMaterialID(this, reporter, outSettings.PermeationMaterialID))
+		{
+			if (outInvalid)
+				*outInvalid = true;
+
+			return false;
+		}
+	}
+	else
+	{
+		outSettings.PropagateMode = EVAPropagateMode::All;
+	}
+
+	for (const FStaticMaterial& staticMaterial : mesh->GetStaticMaterials())
+	{
+		bool overridden = false;
+		int32 materialID = INDEX_NONE;
+
+		if (meshDefault && !meshDefault->FindSlotMaterialID(this, reporter, staticMaterial.MaterialSlotName, overridden, materialID))
+		{
+			if (outInvalid)
+				*outInvalid = true;
+
+			return false;
+		}
+
+		outSettings.SlotMaterialIDs.Add(overridden ? materialID : ResolveSlotMaterial(staticMaterial.MaterialInterface, defaultID));
+	}
+
+	if (meshDefault)
+	{
+		outSettings.MaterialId = defaultID;
+		return true;
+	}
+
+	// Untagged meshes use their simple collision (PropagateMode All), which is one body with one physical material, so that beats the slots. A mesh matched only by it is raytraced by its collision alone
+	UBodySetup* simpleCollision = GetSimpleCollision(meshComponent);
+
+	if (simpleCollision && ResolveCollisionMaterial(meshComponent->BodyInstance, simpleCollision, outSettings.MaterialId))
 		return true;
 
-	// The actor's own MaterialOverrides are applied here
-	return source->GetMaterialFor(component, outSettings.MaterialId, outSettings.bUseFlatTransmission);
+	// Simple collision and convex hulls use the primitive's material directly, so it's the material most slots use (the first on a tie), never Air
+	TMap<int32, int32> slotCounts;
+	int32 bestCount = 0;
+
+	for (int32 materialID : outSettings.SlotMaterialIDs)
+	{
+		if (materialID == INDEX_NONE)
+			continue;
+
+		int32& count = slotCounts.FindOrAdd(materialID);
+
+		if (++count > bestCount)
+		{
+			bestCount = count;
+			outSettings.MaterialId = materialID;
+		}
+	}
+
+	// Untagged geometry is ignored
+	return bestCount > 0;
+}
+
+bool AVAWorld::MakeRenderMeshKey(UStaticMesh* staticMesh, const FVAPrimitiveSettings& settings, FVAMeshKey& outKey)
+{
+	outKey = FVAMeshKey{ staticMesh, settings.MeshLOD, INDEX_NONE };
+	bool anyAdded = settings.SlotMaterialIDs.Num() == 0;
+
+	// Slots with the primitive's own material are Air, so placements whose defaults differ but whose overrides match still share the mesh
+	for (int32 materialID : settings.SlotMaterialIDs)
+	{
+		outKey.SlotMaterials.Add(materialID == settings.MaterialId ? (int32)VAMaterialAir : materialID);
+		anyAdded |= materialID != INDEX_NONE;
+	}
+
+	return anyAdded;
+}
+
+bool AVAWorld::ReadRenderTriangles(UStaticMesh* staticMesh, const FVAMeshKey& key, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
+{
+	// Render vertices are float, both baked and live
+	TArray<FVAVector3f> liveVertices;
+	TArray<int32> liveSlots;
+	const TArray<FVAVector3f>* renderVertices = nullptr;
+
+	// One per triangle, or null for every triangle in slot 0
+	const TArray<int32>* triangleSlots = nullptr;
+
+	if (GetRenderTriangles(staticMesh, key.LOD, liveVertices, liveSlots))
+	{
+		renderVertices = &liveVertices;
+		triangleSlots = &liveSlots;
+	}
+	else if (const FVABakedMesh* bakedMesh = FindBakedMesh(staticMesh, key.LOD))
+	{
+		renderVertices = &bakedMesh->Vertices;
+		triangleSlots = bakedMesh->TriangleSlots.Num() == bakedMesh->Vertices.Num() / 3 ? &bakedMesh->TriangleSlots : nullptr;
+	}
+
+	if (!renderVertices)
+	{
+		VA_WARN_NAMED(TEXT("Mesh '%s' will not affect raytracing as it has no baked geometry and no render mesh data. Run 'Bake Geometry For Shipping' on the VAWorld and save the level."), *staticMesh->GetName());
+		return false;
+	}
+
+	int32 triangleCount = renderVertices->Num() / 3;
+	bool anyOwnMaterial = false;
+	outVertices.Reset(renderVertices->Num());
+	outTriangleMaterials.Reset(triangleCount);
+
+	for (int32 triangle = 0; triangle < triangleCount; triangle++)
+	{
+		// A slot the mesh doesn't list, e.g. from a stale bake, uses the primitive's material
+		int32 slot = triangleSlots ? (*triangleSlots)[triangle] : 0;
+		int32 material = key.SlotMaterials.IsValidIndex(slot) ? key.SlotMaterials[slot] : (int32)VAMaterialAir;
+
+		if (material == INDEX_NONE)
+			continue;
+
+		for (int32 corner = 0; corner < 3; corner++)
+			outVertices.Add(FVector((*renderVertices)[triangle * 3 + corner]));
+
+		outTriangleMaterials.Add(material);
+		anyOwnMaterial |= material != (int32)VAMaterialAir;
+	}
+
+	// Every triangle uses the primitive's material, so the SDK needs no per-triangle materials
+	if (!anyOwnMaterial)
+		outTriangleMaterials.Reset();
+
+	return outVertices.Num() > 0;
+}
+
+bool AVAWorld::GetMeshRenderTriangles(UStaticMeshComponent* meshComponent, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
+{
+	UStaticMesh* staticMesh = meshComponent ? meshComponent->GetStaticMesh() : nullptr;
+	FVAPrimitiveSettings settings;
+	FVAMeshKey key;
+
+	if (!ResolvePrimitiveSettings(meshComponent, settings) || settings.PropagateMode == EVAPropagateMode::Colliders)
+		return false;
+
+	if ((settings.PropagateMode != EVAPropagateMode::Visuals && GetSimpleCollision(meshComponent)) || !MakeRenderMeshKey(staticMesh, settings, key) || !ReadRenderTriangles(staticMesh, key, outVertices, outTriangleMaterials))
+		return false;
+
+	if (const USplineMeshComponent* spline = Cast<USplineMeshComponent>(meshComponent))
+		BendAlongSpline(spline, outVertices);
+
+	// Air means the primitive's material
+	if (outTriangleMaterials.Num() == 0)
+		outTriangleMaterials.Init(VAMaterialAir, outVertices.Num() / 3);
+
+	for (int32& material : outTriangleMaterials)
+		if (material == (int32)VAMaterialAir)
+			material = settings.MaterialId;
+
+	return true;
 }
 
 bool AVAWorld::PassesCollisionFilter(const UPrimitiveComponent* component) const
@@ -715,7 +892,6 @@ void AVAWorld::AddShapePrimitive(UShapeComponent* shape, const FVAPrimitiveSetti
 
 	FVAPrimitiveBinding binding;
 	binding.Component = shape;
-	binding.Source = settings.Owner;
 
 	// Sizes and transforms are set by RefreshPrimitiveTransform in AddBinding
 	if (Cast<USphereComponent>(shape))
@@ -753,14 +929,17 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 		return;
 
 	VAMaterialType materialType = (VAMaterialType)settings.MaterialId;
-	UBodySetup* bodySetup = staticMesh->GetBodySetup();
+	UBodySetup* bodySetup = GetSimpleCollision(meshComponent);
 	bool addedSimple = false;
+
+	// A spline mesh is bent along its own spline, so its triangles and hulls aren't shared with other placements of the mesh
+	const USplineMeshComponent* spline = Cast<USplineMeshComponent>(meshComponent);
+	const UObject* geometryOwner = spline ? (const UObject*)spline : staticMesh;
 
 	auto makeBinding = [&](void* primitive, EVAPrimitiveKind kind, const FTransform& elementTransform, const FVector& extent)
 	{
 		FVAPrimitiveBinding binding;
 		binding.Component = meshComponent;
-		binding.Source = settings.Owner;
 		binding.Primitive = primitive;
 		binding.Kind = kind;
 		binding.MeshTransform = meshTransform;
@@ -770,7 +949,7 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 	};
 
 	// If this mesh is composed of simple collision elements, add them all. A mesh whose collision is filtered out is skipped rather than falling back to its triangles, since it's a collider
-	if (settings.PropagateMode != EVAPropagateMode::Visuals && HasSimpleCollision(staticMesh))
+	if (settings.PropagateMode != EVAPropagateMode::Visuals && bodySetup)
 	{
 		if (!PassesCollisionFilter(meshComponent))
 			return;
@@ -810,12 +989,11 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 		// Convex hulls are closed, so they become watertight mesh primitives with the element transform baked into mesh space
 		for (int32 convexIndex = 0; convexIndex < agg.ConvexElems.Num(); convexIndex++)
 		{
-			auto readHull = [&](TArray<FVector>& vertices)
+			auto readHull = [&](TArray<FVector>& vertices, TArray<int32>&)
 			{
-				FKConvexElem convexElem = agg.ConvexElems[convexIndex];
-
 #if UE_VERSION_OLDER_THAN(5, 0, 0) && !WITH_CHAOS
-				// 4.27's PhysX build has no hull indices, so the cooked PhysX hull is triangulated instead. It's already in body space (element transform applied, mirroring undone) and has render winding
+				// 4.27's PhysX build has no hull indices, so the cooked PhysX hull is triangulated instead. It's already in body space (element transform applied, mirroring undone) and has render winding. A copy of the element doesn't keep the cooked hull, so this reads the body setup's own
+				const FKConvexElem& convexElem = agg.ConvexElems[convexIndex];
 				TArray<FDynamicMeshVertex> hullVertices;
 				TArray<uint32> hullIndices;
 				convexElem.AddCachedSolidConvexGeom(hullVertices, hullIndices, FColor::White);
@@ -830,6 +1008,8 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 
 				return true;
 #else
+				FKConvexElem convexElem = agg.ConvexElems[convexIndex];
+
 				if (convexElem.IndexData.Num() == 0)
 					convexElem.ComputeChaosConvexIndices();
 
@@ -867,40 +1047,34 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 #endif
 			};
 
-			addedSimple |= AddMeshPrimitive(FVAMeshKey{ staticMesh, 0, convexIndex }, readHull, meshComponent, settings, meshTransform, false);
+			addedSimple |= AddMeshPrimitive(FVAMeshKey{ geometryOwner, 0, convexIndex }, readHull, meshComponent, settings, meshTransform, false);
 		}
 	}
 
 	if (addedSimple || settings.PropagateMode == EVAPropagateMode::Colliders)
 		return;
 
+	// One shared mesh per mesh, LOD and slot materials. A mesh whose slots are all ignored adds nothing
+	FVAMeshKey key;
+
+	if (!MakeRenderMeshKey(staticMesh, settings, key))
+		return;
+
+	key.Mesh = geometryOwner;
+
 	// The live render data, or the baked copy if a cooked build has dropped it
-	auto readTriangles = [&](TArray<FVector>& vertices)
+	auto readTriangles = [&](TArray<FVector>& vertices, TArray<int32>& triangleMaterials)
 	{
-		// Render vertices are float, both baked and live
-		TArray<FVAVector3f> liveVertices;
-		const TArray<FVAVector3f>* renderVertices = nullptr;
-
-		if (GetRenderVertices(staticMesh, settings.MeshLOD, liveVertices))
-			renderVertices = &liveVertices;
-		else if (const FVABakedMesh* bakedMesh = FindBakedMesh(staticMesh, settings.MeshLOD))
-			renderVertices = &bakedMesh->Vertices;
-
-		if (!renderVertices)
-		{
-			VA_WARN_NAMED(TEXT("Mesh '%s' will not affect raytracing as it has no baked geometry and no render mesh data. Run 'Bake Geometry For Shipping' on the VAWorld and save the level."), *staticMesh->GetName());
+		if (!ReadRenderTriangles(staticMesh, key, vertices, triangleMaterials))
 			return false;
-		}
 
-		vertices.Reserve(renderVertices->Num());
-
-		for (const FVAVector3f& vertex : *renderVertices)
-			vertices.Add(FVector(vertex));
+		if (spline)
+			BendAlongSpline(spline, vertices);
 
 		return true;
 	};
 
-	AddMeshPrimitive(FVAMeshKey{ staticMesh, settings.MeshLOD, INDEX_NONE }, readTriangles, meshComponent, settings, meshTransform, settings.bUseFlatTransmission);
+	AddMeshPrimitive(key, readTriangles, meshComponent, settings, meshTransform, settings.bUseFlatTransmission);
 }
 
 // The samples and hole flags of a landscape component's collision heightfield, in component space. The only part of AddLandscapePrimitive that depends on the physics engine
@@ -1063,7 +1237,6 @@ void AVAWorld::AddLandscapePrimitive(ULandscapeHeightfieldCollisionComponent* la
 	// An open surface that always uses flat transmission, which is two-sided and muffles once per crossing. Scale and transform are set by RefreshPrimitiveTransform in AddBinding
 	FVAPrimitiveBinding binding;
 	binding.Component = landscapeComponent;
-	binding.Source = settings.Owner;
 	binding.Primitive = heightmap;
 	binding.Kind = EVAPrimitiveKind::Heightmap;
 	binding.LocalExtent = FVector(quadSize * cellQuadsX, quadSize * cellQuadsY, 1.0);
@@ -1086,7 +1259,7 @@ int32 AVAWorld::GetHeightmapTriangleCount() const
 	return triangles;
 }
 
-VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&)> readVertices, const UPrimitiveComponent* meshComponent)
+VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, const UPrimitiveComponent* meshComponent)
 {
 	if (FVASharedMesh* shared = SharedMeshes.Find(key))
 	{
@@ -1095,8 +1268,9 @@ VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TAr
 	}
 
 	TArray<FVector> vertices;
+	TArray<int32> triangleMaterials;
 
-	if (!readVertices(vertices))
+	if (!readVertices(vertices, triangleMaterials))
 		return nullptr;
 
 	TArray<VAVector> vaVertices;
@@ -1114,14 +1288,26 @@ VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TAr
 		maxBounds = vaVectorMax(maxBounds, vaPosition);
 	}
 
+	// Null when every triangle uses the primitive's material
+	TArray<VAMaterialType> vaMaterials;
+
+	for (int32 material : triangleMaterials)
+		vaMaterials.Add((VAMaterialType)material);
+
 	VAMesh* mesh;
-	VAResult result = vaMeshCreate(vaVertices.GetData(), vaVertices.Num(), minBounds, maxBounds, &mesh);
+	VAResult result = vaMeshCreateWithMaterials(vaVertices.GetData(), vaMaterials.Num() > 0 ? vaMaterials.GetData() : nullptr, vaVertices.Num(), minBounds, maxBounds, &mesh);
 
 	if (result != VA_SUCCESS)
 	{
 		VA_ERROR_NAMED_RESULT(result, TEXT("Failed to create a mesh for '%s' on '%s'."), *meshComponent->GetName(), *VAActorName(meshComponent->GetOwner()));
 		return nullptr;
 	}
+
+	// Checked against the world's materials when a primitive using it is added
+	result = vaMeshSetPermeationMaterial(mesh, (VAMaterialType)key.PermeationMaterial);
+
+	if (result != VA_SUCCESS && result != VA_UNCHANGED)
+		VA_ERROR_NAMED_RESULT(result, TEXT("Failed to set the permeation material of the mesh for '%s' on '%s'."), *meshComponent->GetName(), *VAActorName(meshComponent->GetOwner()));
 
 	SharedMeshes.Add(key, FVASharedMesh{ mesh, 1, vaVertices.Num() / 3 });
 	return mesh;
@@ -1143,8 +1329,12 @@ void AVAWorld::ReleaseSharedMesh(const FVAMeshKey& key)
 	SharedMeshes.Remove(key);
 }
 
-bool AVAWorld::AddMeshPrimitive(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission)
+bool AVAWorld::AddMeshPrimitive(const FVAMeshKey& geometryKey, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, UPrimitiveComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform, bool useFlatTransmission)
 {
+	// Placements with different permeation materials can't share a mesh
+	FVAMeshKey key = geometryKey;
+	key.PermeationMaterial = settings.PermeationMaterialID;
+
 	VAMesh* sharedMesh = AcquireSharedMesh(key, readVertices, meshComponent);
 
 	if (!sharedMesh)
@@ -1167,7 +1357,6 @@ bool AVAWorld::AddMeshPrimitive(const FVAMeshKey& key, TFunctionRef<bool(TArray<
 
 	FVAPrimitiveBinding binding;
 	binding.Component = meshComponent;
-	binding.Source = settings.Owner;
 	binding.Primitive = mesh;
 	binding.Kind = EVAPrimitiveKind::Mesh;
 	binding.MeshKey = key;

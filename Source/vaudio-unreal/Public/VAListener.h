@@ -1,9 +1,12 @@
+// Human-reviewed
+
 #pragma once
 
 #include "CoreMinimal.h"
 #include "VAEmitter.h"
 #include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
 #include "Sound/SoundSubmix.h"
+#include "VASubmixEffectReverbTone.h"
 #include "VAListener.generated.h"
 
 UCLASS(DisplayName = "VAListener")
@@ -45,18 +48,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Listener")
 	bool bAutoFollowCamera = true;
 
-	// This submix applies reverb to sounds created by this listener. Its reverb is silent until the listener's first EAX, rather than the engine's default reverb, so VASourceRelative and PlaySoundRelative wait for that EAX before playing
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Listener")
-	USoundSubmix* ListenerReverbSubmix = nullptr;
-
 	// --- Reverb ---
 
+	// This submix applies reverb to sounds created by this listener. Its reverb is silent until the listener's first reverb, rather than the engine's default reverb, so VASourceRelative and PlaySoundRelative wait for that reverb before playing
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (DisplayPriority = "0"))
+	USoundSubmix* ListenerReverbSubmix = nullptr;
+
 	// The lower bound of the relative reverb blend range. This affects the directional reverb that is heard by this listener
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayAfter = "bUseListenerReverb"))
 	float RelativeReverbInnerThreshold = 0.6f;
 
 	// The upper bound of the relative reverb blend range. This affects the directional reverb that is heard by this listener
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayAfter = "RelativeReverbInnerThreshold"))
 	float RelativeReverbOuterThreshold = 0.8f;
 
 	// --- Muffling ---
@@ -112,9 +115,15 @@ public:
 	// The reverb effect on ListenerReverbSubmix, shared by every listener in the world with the same submix. Null if there's no submix or this listener hasn't begun play
 	USubmixEffectReverbPreset* GetListenerReverbPreset() const { return ListenerReverbPreset; }
 
+	// The tone effect after ListenerReverbPreset on the same submix, shared the same way
+	UVASubmixEffectReverbTonePreset* GetListenerReverbTonePreset() const { return ListenerReverbTonePreset; }
+
 private:
 	UPROPERTY(Transient)
 	USubmixEffectReverbPreset* ListenerReverbPreset = nullptr;
+
+	UPROPERTY(Transient)
+	UVASubmixEffectReverbTonePreset* ListenerReverbTonePreset = nullptr;
 
 	bool warnedNoTargetRays = false;
 };

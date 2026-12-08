@@ -1,3 +1,5 @@
+// Human-created
+
 #include "VARaytracedSource.h"
 #include "VAWorld.h"
 
@@ -7,8 +9,8 @@ extern "C" {
 
 AVARaytracedSource::AVARaytracedSource()
 {
-	// Default value
-	bAffectsGroupedEAX = true;
+	// Set defaults
+	bAffectsGroupedReverb = true;
 	bClampPosition = false;
 }
 
@@ -30,9 +32,12 @@ void AVARaytracedSource::TickTypeSpecific(float DeltaTime)
 
 void AVARaytracedSource::UpdatePlayback()
 {
+	// Set every tick, as Blueprints and C++ write these UPROPERTYs directly, and IsReverbOnly also follows the VAWorld's setting. Each setter returns early if the value is the same
 	Playback.SetVolumeMultiplier(VolumeMultiplier);
 	Playback.SetPitchMultiplier(PitchMultiplier);
-	Playback.SetDryOutputEnabled(!AVAWorld::IsReverbOnly(GetAudioWorld(), bReverbOnly));
+
+	if (AVAWorld* audioWorld = GetAudioWorld())
+		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 
 	ApplyResultsToPlayback(Playback);
 }

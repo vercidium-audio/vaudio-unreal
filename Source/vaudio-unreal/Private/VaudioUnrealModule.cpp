@@ -1,6 +1,9 @@
+// AI-created
+
 #include "VaudioUnrealModule.h"
 #include "VAEngineCompat.h"
 #include "VALog.h"
+#include "VAMeshMaterialUserData.h"
 
 #include "Engine/Engine.h"
 #include "HAL/PlatformProcess.h"
@@ -14,6 +17,7 @@
 #endif
 
 static bool GSdkLoaded = false;
+static void* GSdkHandle = nullptr;
 
 void FVaudioUnrealModule::StartupModule()
 {
@@ -23,6 +27,12 @@ void FVaudioUnrealModule::StartupModule()
 
 	// GEngine is not guaranteed to be valid yet at module startup, so defer until the engine has finished initialising
 	PostEngineInitHandle = VAOnPostEngineInit().AddRaw(this, &FVaudioUnrealModule::OnPostEngineInit);
+
+#if WITH_EDITOR
+	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&UVAMeshMaterialUserData::OnObjectPropertyChanged);
+	ObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddStatic(&UVAMeshMaterialUserData::OnObjectTransacted);
+	EditedMeshTickerHandle = VATicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&UVAMeshMaterialUserData::TickEditedMeshes));
+#endif
 }
 
 void FVaudioUnrealModule::LoadSdk()
@@ -50,9 +60,11 @@ void FVaudioUnrealModule::LoadSdk()
 		return;
 	}
 
-	SdkHandle = FPlatformProcess::GetDllHandle(*libraryPath);
+	// A retry after a version or precision mismatch already has the library mapped, and the file is locked so it can't have changed
+	if (!GSdkHandle)
+		GSdkHandle = FPlatformProcess::GetDllHandle(*libraryPath);
 
-	if (!SdkHandle)
+	if (!GSdkHandle)
 	{
 		VA_ERROR(TEXT("Failed to load the Vercidium Audio SDK from '%s'."), *libraryPath);
 		return;
@@ -98,6 +110,14 @@ bool FVaudioUnrealModule::IsSdkLoaded()
 	return GSdkLoaded;
 }
 
+bool FVaudioUnrealModule::EnsureSdkLoaded()
+{
+	if (!GSdkLoaded)
+		LoadSdk();
+
+	return GSdkLoaded;
+}
+
 void FVaudioUnrealModule::OnPostEngineInit()
 {
 	VA_LOG(TEXT("PostEngineInit - clearing on screen debug messages"));
@@ -112,6 +132,12 @@ void FVaudioUnrealModule::ShutdownModule()
 
 	VAOnPostEngineInit().Remove(PostEngineInitHandle);
 
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
+	FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
+	VATicker::GetCoreTicker().RemoveTicker(EditedMeshTickerHandle);
+#endif
+
 	if (GEngine)
 	{
 		VA_LOG(TEXT("Shutdown - clearing on screen debug messages"));
@@ -120,10 +146,10 @@ void FVaudioUnrealModule::ShutdownModule()
 
 	GSdkLoaded = false;
 
-	if (SdkHandle)
+	if (GSdkHandle)
 	{
-		FPlatformProcess::FreeDllHandle(SdkHandle);
-		SdkHandle = nullptr;
+		FPlatformProcess::FreeDllHandle(GSdkHandle);
+		GSdkHandle = nullptr;
 	}
 }
 

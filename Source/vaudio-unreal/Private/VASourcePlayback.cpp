@@ -88,7 +88,7 @@ void FVASourcePlayback::StartComponent(UAudioComponent* Component, float StartTi
 	Component->Play(FMath::Max(0.0f, StartTime));
 
 	if (ReverbSubmix)
-		VASetReverbSend(Component, ReverbSubmix, ReverbSendLevel);
+		VASetReverbSend(Component, ReverbSubmix, ReverbSendLevel, MeasuredAttenuation);
 
 	if (!bDryEnabled)
 		VASetDryOutputEnabled(Component, false);
@@ -102,6 +102,9 @@ void FVASourcePlayback::Stop()
 
 	Components.Empty();
 	LatestPlaybackTime.Reset();
+
+	if (MeasuredAttenuation)
+		MeasuredAttenuation->store(-1.0f);
 }
 
 bool FVASourcePlayback::HasSound() const
@@ -111,6 +114,29 @@ bool FVASourcePlayback::HasSound() const
 			return true;
 
 	return false;
+}
+
+bool FVASourcePlayback::HasLoopingSound() const
+{
+	for (UAudioComponent* component : Components)
+		if (IsValid(component) && component->IsPlaying() && component->Sound && component->Sound->IsLooping())
+			return true;
+
+	return false;
+}
+
+bool VAStopForWorldEnd(FVASourcePlayback& Playback, bool& bAutoPlayPending, bool& bPlayAttempted, float& PendingStartTime)
+{
+	const bool looping = Playback.HasLoopingSound();
+	Playback.Stop();
+
+	if (!looping)
+		return false;
+
+	bAutoPlayPending = true;
+	bPlayAttempted = false;
+	PendingStartTime = 0.0f;
+	return true;
 }
 
 void FVASourcePlayback::SetPaused(bool bPause)
@@ -150,9 +176,9 @@ void FVASourcePlayback::RemoveFinished()
 	});
 }
 
-void FVASourcePlayback::SetFilter(float GainLF, float GainHF)
+void FVASourcePlayback::SetFilter(float GainLF, float GainHF, float HFReference)
 {
-	if (!Filter.Apply(GainLF, GainHF))
+	if (!Filter.Apply(GainLF, GainHF, HFReference))
 		return;
 
 	for (UAudioComponent* component : Components)
@@ -208,7 +234,7 @@ void FVASourcePlayback::SetLocation(const FVector& Location)
 			component->SetWorldLocationAndRotation(Location, FRotator::ZeroRotator);
 }
 
-void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel)
+void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel, float MaxSendLevel)
 {
 	// Silence the old submix when moving to a new one
 	if (ReverbSubmix && ReverbSubmix != Submix)
@@ -219,12 +245,15 @@ void FVASourcePlayback::SetReverbSend(USoundSubmix* Submix, float SendLevel)
 	}
 
 	ReverbSubmix = Submix;
-	ReverbSendLevel = Filter.CompensateReverbSendLevel(SendLevel);
+	ReverbSendLevel = Filter.CompensateReverbSendLevel(SendLevel, MaxSendLevel);
 
 	if (!ReverbSubmix)
 		return;
 
+	if (!MeasuredAttenuation)
+		MeasuredAttenuation = MakeShared<std::atomic<float>, ESPMode::ThreadSafe>(-1.0f);
+
 	for (UAudioComponent* component : Components)
 		if (IsValid(component))
-			VASetReverbSend(component, ReverbSubmix, ReverbSendLevel);
+			VASetReverbSend(component, ReverbSubmix, ReverbSendLevel, MeasuredAttenuation);
 }

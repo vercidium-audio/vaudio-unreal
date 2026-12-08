@@ -1,11 +1,13 @@
+// Human-created
+
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VAEAXReverbResult.generated.h"
+#include "VAReverbResult.generated.h"
 
-// Mirrors every field of the SDK's VAEAXReverb for use in Blueprints
+// Mirrors every field of the SDK's VAReverb for use in Blueprints
 USTRUCT(BlueprintType)
-struct FVAEAXReverbResult
+struct FVAReverbResult
 {
 	GENERATED_BODY()
 
@@ -13,7 +15,7 @@ struct FVAEAXReverbResult
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	float OutsidePercent = 0.0f;
 
-	// Percentage of reverb ray energy that returned to the emitter
+	// Percentage of reverb energy that returned to the emitter
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	float ReturnedPercent = 0.0f;
 
@@ -112,4 +114,20 @@ struct FVAEAXReverbResult
 	// Whether to limit high-frequency decay time to the air absorption limit
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	bool bDecayHFLimit = false;
+
+	// Cutoff frequency of a low-pass filter on the reverb, in Hz (20-20000). Matches FMOD's DSP_SFXREVERB.HIGHCUT
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float HighCut = 20000.0f;
+
+	// Gain of a low-shelf filter on the reverb at LFReference, in decibels (-36-12). Matches FMOD's DSP_SFXREVERB.LOWSHELFGAIN
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float LowShelfGain = 0.0f;
+
+	// Level of the reverb signal, in decibels (-80-20). HighCut and LowShelfGain only cut from it. Matches FMOD's DSP_SFXREVERB.WETLEVEL
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float WetLevel = -80.0f;
+
+	// Blend of late reverb to early reflections, from 0 to 1. 0 is only early reflections, 1 is only late reverb. FMOD's DSP_SFXREVERB.EARLYLATEMIX takes it as a percent, so multiply by 100
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float EarlyLateMix = 0.5f;
 };

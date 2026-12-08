@@ -1,4 +1,9 @@
+// Human-reviewed
+
 #include "VaudioUnrealEditorModule.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "TimerManager.h"
 #include "Editor/UnrealEdEngine.h"
 #include "PropertyEditorModule.h"
 #include "UnrealEdGlobals.h"
@@ -15,6 +20,7 @@
 
 void FVaudioUnrealEditorModule::StartupModule()
 {
+	// Custom details panel for these actors
 	FPropertyEditorModule& propertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	propertyEditor.RegisterCustomClassLayout(AVAListener::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FVAListenerDetails::MakeInstance));
 	propertyEditor.RegisterCustomClassLayout(AVARaytracedSource::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FVARaytracedSourceDetails::MakeInstance));
@@ -24,20 +30,53 @@ void FVaudioUnrealEditorModule::StartupModule()
 	VAAmbientSoundConversion::RegisterMenus();
 
 	if (GUnrealEd)
-		RegisterVisualizers();
+		OnEngineReady();
 	else
-		VAOnPostEngineInit().AddRaw(this, &FVaudioUnrealEditorModule::RegisterVisualizers);
+		VAOnPostEngineInit().AddRaw(this, &FVaudioUnrealEditorModule::OnEngineReady);
 }
 
-void FVaudioUnrealEditorModule::RegisterVisualizers()
+void FVaudioUnrealEditorModule::OnEngineReady()
 {
+	// World bounds component in the editor
 	if (GUnrealEd)
 		GUnrealEd->RegisterComponentVisualizer(UVAWorldBoundsComponent::StaticClass()->GetFName(), MakeShareable(new FVAWorldBoundsVisualizer));
+
+	if (GEngine)
+		GEngine->OnLevelActorAdded().AddRaw(this, &FVaudioUnrealEditorModule::OnLevelActorAdded);
+}
+
+void FVaudioUnrealEditorModule::OnLevelActorAdded(AActor* actor)
+{
+	// PIE and test worlds spawn VAWorlds too
+	UWorld* world = actor ? actor->GetWorld() : nullptr;
+
+	if (!GEditor || !Cast<AVAWorld>(actor) || !world || world->WorldType != EWorldType::Editor)
+		return;
+
+	TWeakObjectPtr<AActor> added(actor);
+	GEditor->GetTimerManager()->SetTimerForNextTick([added]() { FitAddedWorld(added.Get()); });
+}
+
+bool FVaudioUnrealEditorModule::FitAddedWorld(AActor* actor)
+{
+	AVAWorld* world = Cast<AVAWorld>(actor);
+
+	if (!IsValid(world) || world->bIsEditorPreviewActor || world->HasAnyFlags(RF_Transient))
+		return false;
+
+	if (!world->BoundsSize.Equals(GetDefault<AVAWorld>(world->GetClass())->BoundsSize))
+		return false;
+
+	world->FitBoundsToLevel();
+	return true;
 }
 
 void FVaudioUnrealEditorModule::ShutdownModule()
 {
 	VAOnPostEngineInit().RemoveAll(this);
+
+	if (GEngine)
+		GEngine->OnLevelActorAdded().RemoveAll(this);
 
 	if (GUnrealEd)
 		GUnrealEd->UnregisterComponentVisualizer(UVAWorldBoundsComponent::StaticClass()->GetFName());

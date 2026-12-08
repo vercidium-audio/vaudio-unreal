@@ -1,3 +1,5 @@
+// AI-created
+
 #include "VAWorld.h"
 #include "VAEngineCompat.h"
 #include "VAWorldSubsystem.h"
@@ -6,6 +8,7 @@
 #include "VASource.h"
 #include "VASourceRelative.h"
 #include "VASourceLeech.h"
+#include "VASourceAmbient.h"
 #include "VAListener.h"
 #include "VAMaterial.h"
 #include "VAReverbConversion.h"
@@ -23,6 +26,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstance.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -71,7 +76,7 @@ AVAWorld::AVAWorld()
 	WorldBounds->SetupAttachment(Root);
 	WorldBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WorldBounds->SetGenerateOverlapEvents(false);
-	WorldBounds->SetHiddenInGame(false);
+	WorldBounds->SetHiddenInGame(true);
 
 	// The box stays axis-aligned and unscaled whatever the actor's rotation and scale, so RefreshWorldBounds places it in world space
 	WorldBounds->SetUsingAbsoluteLocation(true);
@@ -111,23 +116,20 @@ void AVAWorld::RefreshWorldBounds()
 
 void AVAWorld::OnRootMoved(USceneComponent* UpdatedComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
+	PushBoundsPosition();
+}
+
+void AVAWorld::PushBoundsPosition()
+{
 	if (World)
-		FollowBounds();
+		vaWorldSetPositionUnreal(World, GetActorLocation());
 
 	RefreshWorldBounds();
 }
 
-FVector AVAWorld::GetBoundsTarget() const
-{
-	if (BoundsFollow != EVABoundsFollow::Listener)
-		return GetActorLocation();
-
-	return MainListener ? MainListener->GetActorLocation() - BoundsSize * 0.5 : BoundsPosition;
-}
-
 bool AVAWorld::IsWithinBounds(const FVector& Position) const
 {
-	const FVector min = GetBoundsPosition();
+	const FVector min = GetActorLocation();
 	const FVector max = min + BoundsSize;
 	return Position.X >= min.X && Position.Y >= min.Y && Position.Z >= min.Z && Position.X <= max.X && Position.Y <= max.Y && Position.Z <= max.Z;
 }
@@ -144,19 +146,17 @@ bool AVAWorld::IsSilencedByBounds(const FVector& position, bool bClampPosition) 
 	return bEmittersOutsideTheWorldAreMuffled && IsOutsideBounds(position, bClampPosition);
 }
 
-void AVAWorld::PlaceBounds()
+void AVAWorld::FollowListener(bool bForce)
 {
-	BoundsPosition = GetBoundsTarget();
-	vaWorldSetPositionUnreal(World, BoundsPosition);
-	RefreshWorldBounds();
-}
+	if (!World || BoundsFollow != EVABoundsFollow::Listener || !CurrentListener)
+		return;
 
-void AVAWorld::FollowBounds()
-{
-	FVector target = GetBoundsTarget();
+	const FVector target = CurrentListener->GetActorLocation() - BoundsSize * 0.5;
+	const FVector location = GetActorLocation();
 
-	if (target != BoundsPosition && FVector::DistSquared(target, BoundsPosition) >= FMath::Square(BoundsUpdateDistance))
-		PlaceBounds();
+	// OnRootMoved pushes the new location to the SDK
+	if (target != location && (bForce || FVector::DistSquared(target, location) >= FMath::Square(BoundsUpdateDistance)))
+		SetActorLocation(target);
 }
 
 FVector AVAWorld::ClampBoundsSize(const FVector& size) const
@@ -184,17 +184,14 @@ void AVAWorld::SetBoundsSize(const FVector& size)
 	vaWorldSetSizeUnreal(World, BoundsSize);
 
 	// Stay centred on the listener, where a fixed box keeps its minimum corner
-	if (BoundsFollow == EVABoundsFollow::Listener)
-		PlaceBounds();
+	FollowListener(true);
 }
 
 void AVAWorld::SetBoundsFollow(EVABoundsFollow follow)
 {
 	BoundsFollow = follow;
 	ReclampBoundsSize();
-
-	if (World)
-		PlaceBounds();
+	FollowListener(true);
 }
 
 void AVAWorld::SetBoundsUpdateDistance(float distance)
@@ -215,7 +212,8 @@ void AVAWorld::UpdateVAWorld()
 	// World bounds. BoundsUpdateDistance can be written directly from Blueprint, so clamp again here
 	BoundsSize = ClampBoundsSize(BoundsSize);
 	vaWorldSetSizeUnreal(World, BoundsSize);
-	PlaceBounds();
+	PushBoundsPosition();
+	FollowListener(true);
 
 	// World config
 	vaWorldSetInverseSpeedOfSound(World, 1.0f / FMath::Max(0.0001f, SpeedOfSound));
@@ -276,7 +274,7 @@ void AVAWorld::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEven
 
 	UpdateVAWorld();
 
-	if (memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, CollisionObjectTypes) || memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, LandscapeLOD))
+	if (memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, CollisionObjectTypes) || memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, LandscapeLOD) || memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, RenderMaterialMap) || memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, PhysicalMaterialMap))
 		RebuildPrimitives();
 	else if (memberName == GET_MEMBER_NAME_CHECKED(AVAWorld, Materials) && SyncMaterials())
 		RebuildPrimitives();
@@ -292,7 +290,7 @@ void AVAWorld::BeginPlay()
 	if (!subsystem)
 		return;
 
-	if (!FVaudioUnrealModule::IsSdkLoaded())
+	if (!FVaudioUnrealModule::EnsureSdkLoaded())
 	{
 		VA_ERROR_NAMED(TEXT("Is disabled, as the Vercidium Audio SDK failed to load. Check the log for the reason."));
 		SetActorTickEnabled(false);
@@ -310,15 +308,15 @@ void AVAWorld::BeginPlay()
 
 	InitializeVAWorld();
 
-	// A level instance's actors are added once its level is, see AddLevelInstanceContents
+	// Streamed sublevels, World Partition cells and level instances add their geometry once their level is added
 	LevelAddedToWorldHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &AVAWorld::OnLevelAddedToWorld);
 
 	// Actors that began play before this one join it now
 	subsystem->RegisterWorld(this);
 
-	// Actors with no VAMaterialComponent whose meshes have a VAMeshMaterial
+	// Geometry is every mesh with a VAMeshMaterial, in the loaded levels and spawned later
 	ActorSpawnedHandle = GetWorld()->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &AVAWorld::OnActorSpawned));
-	AddWorldMeshDefaults();
+	AddWorldGeometry();
 }
 
 AVAWorld* AVAWorld::Find(const UObject* WorldContextObject)
@@ -331,7 +329,7 @@ AVAWorld* AVAWorld::Find(const UObject* WorldContextObject)
 // Without a listener a one-shot never becomes ready (a relative one waits for its reverb), and one may never begin play, so it's dropped rather than left waiting. One silenced by the bounds would never be heard, so it isn't created either, unless it's a looping VASource, which waits for the bounds (an actor-free one-shot is removed when it's silenced)
 static bool VACanStartOneShot(const AVAWorld* audioWorld, const TCHAR* function, USoundBase* sound, const FVector& position, bool bClampPosition, bool bWaitsForBounds)
 {
-	if (!audioWorld || !audioWorld->GetMainListener())
+	if (!audioWorld || !audioWorld->GetCurrentListener())
 	{
 		VA_WARN(TEXT("%s was dropped, as there's no VAListener that has begun play. One-shots don't wait for a listener"), function);
 		return false;
@@ -380,7 +378,7 @@ static AVASource* VASpawnOneShot(const TCHAR* function, UWorld* world, USoundBas
 	source->MaxVolume = settings.MaxVolume;
 	source->MaxEchogramTime = settings.MaxEchogramTime;
 	source->EchogramGranularity = settings.EchogramGranularity;
-	source->bAffectsGroupedEAX = settings.bAffectsGroupedEAX;
+	source->bAffectsGroupedReverb = settings.bAffectsGroupedReverb;
 	source->bKeepReverbTailAlive = settings.bKeepReverbTailAlive;
 	source->bUseListenerReverb = settings.bUseListenerReverb;
 
@@ -396,17 +394,14 @@ static AVASource* VASpawnOneShot(const TCHAR* function, UWorld* world, USoundBas
 	return source;
 }
 
-void AVAWorld::WarnIfLooping(const TCHAR* function, USoundBase* sound, const TCHAR* alternative)
+// A Play* sound can't be stopped on its own and is only released when it finishes, so a looping one would play forever
+static bool VARejectLooping(const TCHAR* function, USoundBase* sound, const TCHAR* alternative)
 {
 	if (!sound->IsLooping())
-		return;
+		return false;
 
-	// Weak, so a new sound at a destroyed one's address isn't mistaken for it
-	bool alreadyWarned = false;
-	LoopingWarnedSounds.Add(TWeakObjectPtr<USoundBase>(sound), &alreadyWarned);
-
-	if (!alreadyWarned)
-		VA_WARN(TEXT("%s was given '%s', which loops, so it never finishes and only AVAWorld::StopOneShots() stops it. Use %s for looping sounds"), function, *sound->GetName(), alternative);
+	VA_ERROR(TEXT("%s rejected '%s', as it loops, so it would never finish. Use %s for looping sounds"), function, *sound->GetName(), alternative);
+	return true;
 }
 
 void AVAWorld::PlaySoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const FVAOneShotSettings& Settings)
@@ -419,7 +414,9 @@ void AVAWorld::PlaySoundAtLocation(const UObject* WorldContextObject, USoundBase
 		return;
 	}
 
-	audioWorld->WarnIfLooping(TEXT("PlaySoundAtLocation"), Sound, TEXT("SpawnSoundAtLocation"));
+	if (VARejectLooping(TEXT("PlaySoundAtLocation"), Sound, TEXT("SpawnSoundAtLocation")))
+		return;
+
 	audioWorld->StartLocationOneShot(Sound, Location, Settings);
 }
 
@@ -488,11 +485,28 @@ void AVAWorld::PlaySoundRelative(const UObject* WorldContextObject, USoundBase* 
 		return;
 	}
 
-	audioWorld->WarnIfLooping(TEXT("PlaySoundRelative"), Sound, TEXT("a VASourceRelative"));
+	if (VARejectLooping(TEXT("PlaySoundRelative"), Sound, TEXT("a VASourceRelative")))
+		return;
+
 	audioWorld->StartRelativeOneShot(Sound, VolumeMultiplier, PitchMultiplier);
 }
 
-void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings)
+static FVector VALeechLocation(const AVAEmitter* emitter, EVALeechLocation locationType, const FVector& location)
+{
+	switch (locationType)
+	{
+		case EVALeechLocation::LocalOffset:
+			return emitter->GetActorTransform().TransformPosition(location);
+
+		case EVALeechLocation::WorldPosition:
+			return location;
+
+		default:
+			return emitter->GetActorLocation();
+	}
+}
+
+void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType, FVector Location, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings, bool bCullWhenOutOfRange)
 {
 	if (!Sound || !IsValid(Emitter))
 	{
@@ -515,8 +529,10 @@ void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, float Volu
 		return;
 	}
 
-	audioWorld->WarnIfLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech"));
-	audioWorld->StartLeechOneShot(Sound, Emitter, VolumeMultiplier, PitchMultiplier, AttenuationSettings);
+	if (VARejectLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech")))
+		return;
+
+	audioWorld->StartLeechOneShot(Sound, Emitter, VALeechLocation(Emitter, LocationType, Location), VolumeMultiplier, PitchMultiplier, AttenuationSettings, bCullWhenOutOfRange);
 }
 
 // Mirrors FAudioDevice::CreateComponent, which doesn't create short sounds that start out of range of every listener
@@ -535,7 +551,7 @@ static bool VAIsAudible(FAudioDevice* audioDevice, UWorld* world, USoundBase* so
 	return audioDevice->SoundIsAudible(sound, world, location, attenuationSettings, maxDistance, focusFactor);
 }
 
-UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, USceneComponent* attachParent)
+UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent)
 {
 	UWorld* world = GetWorld();
 	FAudioDevice* audioDevice = world->GetAudioDeviceRaw();
@@ -544,7 +560,7 @@ UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAtte
 	if (!audioDevice || !world->bAllowAudioPlayback)
 		return nullptr;
 
-	if (location && !VAIsAudible(audioDevice, world, sound, *location, attenuation))
+	if (location && cullWhenOutOfRange && !VAIsAudible(audioDevice, world, sound, *location, attenuation))
 		return nullptr;
 
 	UAudioComponent* component = nullptr;
@@ -577,9 +593,14 @@ UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAtte
 	component->AttenuationSettings = attenuation;
 	component->SubtitlePriority = sound->GetSubtitlePriority();
 
-	// Keeps playing where it was if the emitter is destroyed
+	// Keeps playing where it was if the emitter is destroyed. Snapping takes the parent's rotation, then the location moves it off the parent, e.g. a leech's LocalOffset or WorldPosition
 	if (attachParent)
+	{
 		component->AttachToComponent(attachParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+
+		if (location)
+			component->SetWorldLocation(*location);
+	}
 	else if (location)
 		component->SetWorldLocationAndRotation(*location, FRotator::ZeroRotator);
 
@@ -611,7 +632,7 @@ void AVAWorld::StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, f
 	if (!VACanStartOneShot(this, TEXT("PlaySoundRelative"), sound, FVector::ZeroVector, false, true))
 		return;
 
-	UAudioComponent* component = AcquireOneShotComponent(sound, nullptr, nullptr);
+	UAudioComponent* component = AcquireOneShotComponent(sound, nullptr, nullptr, false);
 
 	if (!component)
 		return;
@@ -622,14 +643,13 @@ void AVAWorld::StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, f
 	WaitToPlayOneShot(oneShot, component);
 }
 
-void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation)
+void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange)
 {
-	const FVector location = emitter->GetActorLocation();
-
-	if (!VACanStartOneShot(this, TEXT("PlaySoundLeech"), sound, location, emitter->bClampPosition, false))
+	// The bounds apply to the emitter, as it's what's raytraced, while the audibility check uses where the sound plays
+	if (!VACanStartOneShot(this, TEXT("PlaySoundLeech"), sound, emitter->GetActorLocation(), emitter->bClampPosition, false))
 		return;
 
-	UAudioComponent* component = AcquireOneShotComponent(sound, attenuation, &location, emitter->GetRootComponent());
+	UAudioComponent* component = AcquireOneShotComponent(sound, attenuation, &location, cullWhenOutOfRange, emitter->GetRootComponent());
 
 	if (!component)
 		return;
@@ -663,16 +683,16 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 		return;
 	}
 
-	MainListener->AddTarget(handle, name);
+	CurrentListener->AddTarget(handle, name);
 
 	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
-	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location);
+	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange);
 
 	FVAOneShot& oneShot = AddOneShot(settings.VolumeMultiplier, settings.PitchMultiplier);
 	oneShot.Handle = handle;
 	oneShot.Location = location;
 	oneShot.Name = name;
-	oneShot.bAffectsGroupedEAX = settings.bAffectsGroupedEAX;
+	oneShot.bAffectsGroupedReverb = settings.bAffectsGroupedReverb;
 	oneShot.bUseListenerReverb = settings.bUseListenerReverb;
 	oneShot.bRaytraceOnce = settings.bRaytraceOnce;
 
@@ -709,7 +729,7 @@ bool AVAWorld::IsOneShotReady(const FVAOneShot& oneShot) const
 		return VAIsListenerReverbReady(this);
 
 	if (oneShot.Handle)
-		return VAIsHandleReadyToPlay(oneShot.Handle, this);
+		return VAIsHandleReadyToPlay(oneShot.Handle, this, oneShot.HeldMuffling, oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedReverbIndex(oneShot.Handle) : -1, oneShot.bUseListenerReverb);
 
 	AVAEmitter* emitter = oneShot.Emitter.Get();
 	return emitter && emitter->IsReadyToPlay();
@@ -733,8 +753,8 @@ void AVAWorld::ApplyOneShotResults(FVAOneShot& oneShot)
 	}
 	else if (oneShot.Handle)
 	{
-		const int32 groupedEAXIndex = oneShot.bAffectsGroupedEAX ? vaEmitterGetGroupedEAXIndex(oneShot.Handle) : -1;
-		VAApplyHandleResults(oneShot.Playback, oneShot.Handle, this, groupedEAXIndex, oneShot.bUseListenerReverb, this);
+		const int32 groupedReverbIndex = oneShot.bAffectsGroupedReverb ? vaEmitterGetGroupedReverbIndex(oneShot.Handle) : -1;
+		VAApplyHandleResults(oneShot.Playback, oneShot.Handle, this, oneShot.HeldMuffling, groupedReverbIndex, oneShot.bUseListenerReverb, this);
 	}
 	// A leech keeps its emitter's last results once the emitter is destroyed
 	else if (AVAEmitter* emitter = oneShot.Emitter.Get())
@@ -743,11 +763,11 @@ void AVAWorld::ApplyOneShotResults(FVAOneShot& oneShot)
 	}
 }
 
-// Its results stay once suspended, and its reverb tail keeps feeding grouped EAX. One playing outside the bounds has no EAX yet, so it waits to be raytraced inside first
-static void VASuspendIfRaytracedOnce(const FVAOneShot& oneShot, const AVAWorld* world)
+// Its results and muffling stay once suspended, and its reverb tail keeps feeding grouped reverb. One playing outside the bounds has no reverb yet, so it waits to be raytraced inside first
+static void VASuspendIfRaytracedOnce(FVAOneShot& oneShot, const AVAWorld* world)
 {
-	if (oneShot.Handle && oneShot.bRaytraceOnce && !vaEmitterGetSuspended(oneShot.Handle) && VAHasHandleResults(oneShot.Handle, world))
-		vaEmitterSetSuspended(oneShot.Handle, true);
+	if (oneShot.Handle && oneShot.bRaytraceOnce && !vaEmitterGetSuspended(oneShot.Handle) && VAHasHandleResults(oneShot.Handle, world, oneShot.HeldMuffling))
+		VASuspendHandle(oneShot.Handle, world, oneShot.HeldMuffling);
 }
 
 void AVAWorld::PlayPendingOneShot(FVAOneShot& oneShot)
@@ -806,7 +826,7 @@ void AVAWorld::UpdateOneShots()
 			if (!IsOneShotReady(oneShot))
 			{
 				// The last listener left, or the leeched emitter was destroyed, before it was ready. Like a new one-shot, it doesn't wait for a listener
-				if (!MainListener || (!oneShot.bRelative && !oneShot.Handle && !oneShot.Emitter.IsValid()))
+				if (!CurrentListener || (!oneShot.bRelative && !oneShot.Handle && !oneShot.Emitter.IsValid()))
 					RemoveOneShot(i);
 
 				continue;
@@ -838,7 +858,6 @@ void AVAWorld::InitializeVAWorld()
 		return;
 
 	World = vaWorldCreate();
-	BoundsPosition = GetActorLocation();
 	vaWorldSetUserData(World, this);
 	vaWorldSetOnReverbUpdatedCallback(World, &OnReverbUpdatedTrampoline);
 
@@ -853,27 +872,33 @@ void AVAWorld::InitializeVAWorld()
 	UpdateVAWorld();
 
 	// Create presets for each submix
-	int32 GroupedEAXCount = GroupedEAXSubmixes.Num();
-	vaWorldSetMaximumGroupedEAXCount(World, GroupedEAXCount);
+	int32 GroupedReverbCount = GroupedSubmixes.Num();
+	vaWorldSetMaximumGroupedReverbCount(World, GroupedReverbCount);
 
-	for (int32 i = 0; i < GroupedEAXCount; i++)
+	for (int32 i = 0; i < GroupedReverbCount; i++)
 	{
-		USoundSubmix* Sub = GroupedEAXSubmixes[i];
-		// Silent until its first grouped EAX
+		USoundSubmix* Sub = GroupedSubmixes[i];
+		// Silent until its first grouped reverb
 		USubmixEffectReverbPreset* Preset = VACreateSilentReverbPreset(this);
+		UVASubmixEffectReverbTonePreset* TonePreset = NewObject<UVASubmixEffectReverbTonePreset>(this);
 		UVASubmixEffectDirectionalPanPreset* PanPreset = NewObject<UVASubmixEffectDirectionalPanPreset>(this);
 
 		if (Sub)
 		{
 			VAAddSubmixEffect(this, Sub, Preset);
+			VAAddSubmixEffect(this, Sub, TonePreset);
 			VAAddSubmixEffect(this, Sub, PanPreset);
 		}
 		else
-			VA_WARN_NAMED(TEXT("Has a null grouped EAX submix at index %d. Please assign a submix"), i);
+			VA_WARN_NAMED(TEXT("Has a null grouped submix at index %d. Please assign a submix"), i);
 
-		GroupedEAXPresets.Add(Preset);
-		GroupedEAXPanPresets.Add(PanPreset);
+		GroupedReverbPresets.Add(Preset);
+		GroupedReverbTonePresets.Add(TonePreset);
+		GroupedReverbPanPresets.Add(PanPreset);
 	}
+
+	GroupedReverbAttenuationSums.Init(0.0f, GroupedReverbCount);
+	GroupedReverbAttenuationCounts.Init(0, GroupedReverbCount);
 
 	SyncMaterials();
 }
@@ -899,35 +924,73 @@ static FRotator GetAudioListenerRotation(AVAListener* Listener)
 	return Listener->GetActorRotation();
 }
 
+bool AVAWorld::IsGroupedReverbHeard(int32 index) const
+{
+	auto isHeard = [this, index](VAEmitter* handle)
+	{
+		return handle && vaEmitterGetGroupedReverbIndex(handle) == index && VAGetListenerMuffling(handle, this);
+	};
+
+	for (const AVAEmitter* emitter : RegisteredEmitters)
+		if (isHeard(emitter->GetVAEmitter()))
+			return true;
+
+	for (const FVAOneShot& oneShot : OneShots)
+		if (isHeard(oneShot.Handle))
+			return true;
+
+	return false;
+}
+
 // Runs on the game thread during vaWorldUpdate, once per completed raytracing pass
 void AVAWorld::OnReverbUpdated()
 {
-	AVAListener* Listener = GetMainListener();
+	AVAListener* Listener = GetCurrentListener();
 	VAEmitter* ListenerVA = Listener ? Listener->GetVAEmitter() : nullptr;
 
 	if (ListenerVA)
 		Listener->ApplyListenerReverb();
 
-	const VAEAXReverb** GroupedEAX = vaWorldGetGroupedEAX(World);
-	int32 Count = vaWorldGetGroupedEAXCount(World);
+	const VAReverb** GroupedReverb = vaWorldGetGroupedReverb(World);
+	int32 Count = vaWorldGetGroupedReverbCount(World);
 
 	FRotator ListenerRotation = ListenerVA ? GetAudioListenerRotation(Listener) : FRotator::ZeroRotator;
 
 	for (int32 i = 0; i < Count; ++i)
 	{
-		USubmixEffectReverbPreset* Preset = GetGroupedEAXPreset(i);
+		USubmixEffectReverbPreset* Preset = GetGroupedReverbPreset(i);
 
 		// ALready logged above
 		if (!Preset)
 			continue;
 
-		const VAEAXReverb* EAX = GroupedEAX[i];
+		const VAReverb* reverb = GroupedReverb[i];
 
-		VASetReverbPresetSettings(Preset, VAEAXReverbToSubmixSettings(EAX));
+		VASetReverbPresetSettings(Preset, vaReverbToSubmixSettings(reverb));
+
+		if (UVASubmixEffectReverbTonePreset* TonePreset = GetGroupedReverbTonePreset(i))
+			TonePreset->SetSettings(vaReverbToToneSettings(reverb));
 
 		if (ListenerVA)
 		{
-			VAVector* Direction = vaEAXReverbGetRelativeDirection(EAX, ListenerVA);
+			UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(i) ? GroupedReverbPanPresets[i] : nullptr;
+			float RelativeGainLF = 0.0f;
+			float RelativeGainHF = 0.0f;
+
+			// The gains are 0 when only suspended or removed emitters are left, so the last ones are kept rather than cutting off their tails
+			if (PanPreset && vaReverbGetRelativeGains(reverb, ListenerVA, &RelativeGainLF, &RelativeGainHF) && (RelativeGainLF > 0.0f || RelativeGainHF > 0.0f || IsGroupedReverbHeard(i)))
+			{
+				const float GainLF = FMath::Clamp(RelativeGainLF, 0.0f, 1.0f);
+				const float GainHF = FMath::Clamp(RelativeGainHF, 0.0f, 1.0f);
+
+				// 4.27 already sends at gainLF, so only the low pass is left for the output
+				if (VA_REVERB_GAIN_ON_OUTPUT)
+					PanPreset->SetGains(GainLF, GainHF, reverb->hfReference);
+				else
+					PanPreset->SetGains(1.0f, GainLF > 0.0f ? FMath::Min(GainHF / GainLF, 1.0f) : 1.0f, reverb->hfReference);
+			}
+
+			VAVector* Direction = vaReverbGetRelativeDirection(reverb, ListenerVA);
 
 			if (Direction)
 			{
@@ -936,7 +999,7 @@ void AVAWorld::OnReverbUpdated()
 				vaWorldCalculateListenerRelativePan(World, *Direction, FMath::DegreesToRadians(ListenerRotation.Pitch), FMath::DegreesToRadians(ListenerRotation.Yaw), &panVector);
 				float pan = FMath::Clamp((float)panVector.x, -1.0f, 1.0f);
 
-				if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(i) ? GroupedEAXPanPresets[i] : nullptr)
+				if (PanPreset)
 					PanPreset->SetPan(pan);
 			}
 		}
@@ -955,6 +1018,13 @@ static FRotator GetListenerControlRotation(AVAListener* Listener)
 	return Listener->GetActorRotation();
 }
 
+template<typename TSource>
+static void VANotifyWorldEnded(UWorld* world)
+{
+	for (TActorIterator<TSource> it(world); it; ++it)
+		it->OnAudioWorldEnded();
+}
+
 void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
@@ -966,39 +1036,48 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	StopOneShots();
 
+	// Emitter sources stop as they leave the world, while these only find the VAWorld each tick
+	VANotifyWorldEnded<AVASourceLeech>(GetWorld());
+	VANotifyWorldEnded<AVASourceRelative>(GetWorld());
+	VANotifyWorldEnded<AVASourceAmbient>(GetWorld());
+
 	for (UAudioComponent* component : AudioComponentPool)
 		if (IsValid(component))
 			component->DestroyComponent();
 
 	AudioComponentPool.Empty();
-	LoopingWarnedSounds.Empty();
 
-	for (int32 i = 0; i < GroupedEAXPresets.Num(); i++)
+	for (int32 i = 0; i < GroupedReverbPresets.Num(); i++)
 	{
-		USoundSubmix* Sub = GroupedEAXSubmixes.IsValidIndex(i) ? GroupedEAXSubmixes[i] : nullptr;
+		USoundSubmix* Sub = GroupedSubmixes.IsValidIndex(i) ? GroupedSubmixes[i] : nullptr;
 
 		if (!Sub)
 			continue;
 
-		if (USubmixEffectReverbPreset* Preset = GroupedEAXPresets[i])
+		if (USubmixEffectReverbPreset* Preset = GroupedReverbPresets[i])
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, Preset);
 
-		if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets[i])
+		if (UVASubmixEffectReverbTonePreset* TonePreset = GetGroupedReverbTonePreset(i))
+			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, TonePreset);
+
+		if (UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets[i])
 			UAudioMixerBlueprintLibrary::RemoveSubmixEffect(this, Sub, PanPreset);
 	}
 
-	GroupedEAXPresets.Empty();
-	GroupedEAXPanPresets.Empty();
+	GroupedReverbPresets.Empty();
+	GroupedReverbTonePresets.Empty();
+	GroupedReverbPanPresets.Empty();
+	GroupedReverbAttenuationSums.Empty();
+	GroupedReverbAttenuationCounts.Empty();
 
 	if (World)
 	{
 		// Blocks until the raytracing threads finish, after which no primitive is in use
 		vaWorldWait(World);
 		DestroyPrimitives();
-		MaterialSources.Empty();
-		LevelInstanceSources.Empty();
 		CustomMaterialIds.Empty();
 		AppliedMaterials.Empty();
+		ClearMaterialCache();
 
 		// Invokes OnRemoved for the emitters whose removal was waiting on raytracing results
 		VAResult result = vaWorldDestroy(World);
@@ -1023,7 +1102,7 @@ void AVAWorld::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	// Emitters that end play after this see GetVAWorld() == nullptr and destroy their own handles
 	RegisteredEmitters.Empty();
 	Listeners.Empty();
-	MainListener = nullptr;
+	CurrentListener = nullptr;
 	PendingEventEmitters.Empty();
 
 	// Last, so the emitters still playing free their handles against a destroyed vaWorld and wait for the next VAWorld
@@ -1044,7 +1123,8 @@ static float VerticalFOVRadians(float horizontalDegrees, FIntPoint viewportSize)
 // The debug window can still free fly with F1
 void AVAWorld::SyncDebugCamera()
 {
-	if (!bRenderingEnabled)
+	// With sync off the debug window's camera is left alone, like Godot's sync_viewport
+	if (!bRenderingEnabled || !bSyncViewport)
 		return;
 
 	FVector position;
@@ -1055,7 +1135,7 @@ void AVAWorld::SyncDebugCamera()
 	// Simulate, or PIE after ejecting with F8, is driven from the level editor viewport rather than the player
 	FLevelEditorViewportClient* viewportClient = GCurrentLevelEditingViewportClient;
 
-	if (bSyncViewport && GEditor && GEditor->bIsSimulatingInEditor && viewportClient && viewportClient->IsPerspective())
+	if (GEditor && GEditor->bIsSimulatingInEditor && viewportClient && viewportClient->IsPerspective())
 	{
 		position = viewportClient->GetViewLocation();
 		rotation = viewportClient->GetViewRotation();
@@ -1077,15 +1157,15 @@ void AVAWorld::SyncDebugCamera()
 		}
 		else
 		{
-			AVAListener* mainListener = GetMainListener();
-			VAEmitter* listenerVA = mainListener ? mainListener->GetVAEmitter() : nullptr;
+			AVAListener* currentListener = GetCurrentListener();
+			VAEmitter* listenerVA = currentListener ? currentListener->GetVAEmitter() : nullptr;
 
 			if (!listenerVA)
 				return;
 
 			VAVector listenerPosition = vaEmitterGetPosition(listenerVA);
 			position = VAVectorToFVector(listenerPosition);
-			rotation = GetListenerControlRotation(mainListener);
+			rotation = GetListenerControlRotation(currentListener);
 		}
 
 		UGameViewportClient* gameViewport = GetWorld()->GetGameViewport();
@@ -1108,11 +1188,10 @@ void AVAWorld::Tick(float DeltaTime)
 
 	if (World)
 	{
-		if (BoundsFollow == EVABoundsFollow::Listener)
-			FollowBounds();
+		FollowListener(false);
 
 		SyncDebugCamera();
-		AddSpawnedMeshDefaults();
+		AddSpawnedGeometry();
 
 		vaWorldUpdate(World);
 
@@ -1127,6 +1206,9 @@ void AVAWorld::Tick(float DeltaTime)
 				alive->FlushPendingEvents();
 
 		UpdateOneShots();
+
+		// Sources tick before or after this, so each one has reported once since the last update either way
+		UpdateGroupedReverbDistanceGains();
 
 		if (bReverbOnly != bWasReverbOnly)
 		{
@@ -1158,7 +1240,7 @@ void AVAWorld::ShowDebugMessages()
 	}
 
 	// Per-target LPF from the main listener, the same filter each source applies to itself
-	if (AVAListener* MessageListener = GetMainListener())
+	if (AVAListener* MessageListener = GetCurrentListener())
 	{
 		VAEmitter* ListenerVA = MessageListener->GetVAEmitter();
 
@@ -1191,33 +1273,33 @@ void AVAWorld::ShowDebugMessages()
 		}
 	}
 
-	// Per-grouped-EAX reverb data (mirrors the settings OnReverbUpdated() sends to each preset - recomputed here purely for display).
-	const VAEAXReverb** GroupedEAX = vaWorldGetGroupedEAX(World);
-	int32 GroupedEAXCount = vaWorldGetGroupedEAXCount(World);
+	// Per-grouped-reverb data (mirrors the settings OnReverbUpdated() sends to each preset - recomputed here purely for display).
+	const VAReverb** GroupedReverb = vaWorldGetGroupedReverb(World);
+	int32 GroupedReverbCount = vaWorldGetGroupedReverbCount(World);
 
-	if (GroupedEAX)
+	if (GroupedReverb)
 	{
-		for (int32 i = 0; i < GroupedEAXCount; ++i)
+		for (int32 i = 0; i < GroupedReverbCount; ++i)
 		{
-			const VAEAXReverb* EAX = GroupedEAX[i];
+			const VAReverb* reverb = GroupedReverb[i];
 
-			uint64 messageID = VAMessageKey(this, EVAMessageSlot::GroupedEAX, i);
-			if (!EAX)
+			uint64 messageID = VAMessageKey(this, EVAMessageSlot::GroupedReverb, i);
+			if (!reverb)
 			{
 				VAShowMessage(messageID, 0.0f, FColor::Orange,
-					FString::Printf(TEXT("[VA] GroupedEAX[%d]: invalid"), i));
+					FString::Printf(TEXT("[VA] GroupedReverb[%d]: invalid"), i));
 
 				continue;
 			}
 		}
 	}
 
-	if (GroupedEAXSubmixes.Num() == 0)
+	if (GroupedSubmixes.Num() == 0)
 	{
-		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedEAX), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped EAX Submixes. Ensure at least one is added"), *VAActorName(this)));
+		VAShowMessage(VAMessageKey(this, EVAMessageSlot::NoGroupedReverb), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] World '%s' has no Grouped Submixes. Ensure at least one is added"), *VAActorName(this)));
 	}
 
-	if (!GetMainListener())
+	if (!GetCurrentListener())
 		VAShowMessage(VAMessageKey(this, EVAMessageSlot::ListenerStatus), 0.0f, FColor::Orange, FString::Printf(TEXT("[VA] There is no main listener. Ensure a VAListener actor is placed and assigned to this world")));
 	
 	if (ActorsWithInvalidMaterials.Num() > 0)
@@ -1228,20 +1310,71 @@ void AVAWorld::ShowDebugMessages()
 	}
 }
 
-USoundSubmix* AVAWorld::GetGroupedEAXSubmix(int32 Index) const
+USoundSubmix* AVAWorld::GetGroupedSubmix(int32 Index) const
 {
-	return GroupedEAXSubmixes.IsValidIndex(Index) ? GroupedEAXSubmixes[Index] : nullptr;
+	return GroupedSubmixes.IsValidIndex(Index) ? GroupedSubmixes[Index] : nullptr;
 }
 
-USubmixEffectReverbPreset* AVAWorld::GetGroupedEAXPreset(int32 Index) const
+USubmixEffectReverbPreset* AVAWorld::GetGroupedReverbPreset(int32 Index) const
 {
-	return GroupedEAXPresets.IsValidIndex(Index) ? GroupedEAXPresets[Index] : nullptr;
+	return GroupedReverbPresets.IsValidIndex(Index) ? GroupedReverbPresets[Index] : nullptr;
 }
 
-float AVAWorld::GetGroupedEAXPan(int32 Index) const
+UVASubmixEffectReverbTonePreset* AVAWorld::GetGroupedReverbTonePreset(int32 Index) const
 {
-	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedEAXPanPresets.IsValidIndex(Index) ? GroupedEAXPanPresets[Index] : nullptr;
+	return GroupedReverbTonePresets.IsValidIndex(Index) ? GroupedReverbTonePresets[Index] : nullptr;
+}
+
+float AVAWorld::GetGroupedReverbPan(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
 	return PanPreset ? PanPreset->GetSettings().Pan : 0.0f;
+}
+
+float AVAWorld::GetGroupedReverbOutputGainLF(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
+	return PanPreset ? PanPreset->GetSettings().GainLF : 1.0f;
+}
+
+float AVAWorld::GetGroupedReverbOutputGainHF(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
+	return PanPreset ? PanPreset->GetSettings().GainHF : 1.0f;
+}
+
+float AVAWorld::GetGroupedReverbDistanceGain(int32 Index) const
+{
+	UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(Index) ? GroupedReverbPanPresets[Index] : nullptr;
+	return PanPreset ? PanPreset->GetSettings().DistanceGain : 1.0f;
+}
+
+void AVAWorld::ReportGroupedReverbDistanceAttenuation(int32 Index, float Attenuation) const
+{
+	if (!GroupedReverbAttenuationSums.IsValidIndex(Index))
+		return;
+
+	GroupedReverbAttenuationSums[Index] += Attenuation;
+	GroupedReverbAttenuationCounts[Index]++;
+}
+
+void AVAWorld::UpdateGroupedReverbDistanceGains()
+{
+	for (int32 i = 0; i < GroupedReverbAttenuationCounts.Num(); i++)
+	{
+		// Nothing is playing into it, so the last gain is kept while its tail rings out
+		if (GroupedReverbAttenuationCounts[i] == 0)
+			continue;
+
+		const float average = GroupedReverbAttenuationSums[i] / GroupedReverbAttenuationCounts[i];
+		GroupedReverbAttenuationSums[i] = 0.0f;
+		GroupedReverbAttenuationCounts[i] = 0;
+
+		UVASubmixEffectDirectionalPanPreset* PanPreset = GroupedReverbPanPresets.IsValidIndex(i) ? GroupedReverbPanPresets[i] : nullptr;
+
+		if (PanPreset && PanPreset->GetSettings().DistanceGain != average)
+			PanPreset->SetDistanceGain(average);
+	}
 }
 
 bool AVAWorld::AddEmitterToWorld(AVAEmitter* emitter)
@@ -1321,8 +1454,8 @@ bool AVAWorld::RegisterEmitter(AVAEmitter* emitter)
 	RegisteredEmitters.Add(emitter);
 
 	// If no listener has begun play yet, SetCurrentListener wires this emitter up when one does
-	if (MainListener)
-		MainListener->AddTarget(emitter);
+	if (CurrentListener)
+		CurrentListener->AddTarget(emitter);
 
 	return true;
 }
@@ -1334,7 +1467,7 @@ void AVAWorld::UnregisterEmitter(AVAEmitter* emitter)
 
 bool AVAWorld::RegisterListener(AVAListener* listener)
 {
-	if (!MainListener)
+	if (!CurrentListener)
 	{
 		if (!SetCurrentListener(listener))
 			return false;
@@ -1348,7 +1481,7 @@ bool AVAWorld::RegisterListener(AVAListener* listener)
 	// A listener that begins play with bCurrent enabled takes over, e.g. a spawned player pawn's listener
 	if (listener->IsCurrent())
 	{
-		VA_WARN_NAMED(TEXT("VAListener '%s' has bCurrent enabled, so it replaced '%s' as the current listener. Disable bCurrent on listeners that shouldn't take over when they begin play, and call MakeCurrent() on the one that should be used."), *VAActorName(listener), *VAActorName(MainListener));
+		VA_WARN_NAMED(TEXT("VAListener '%s' has bCurrent enabled, so it replaced '%s' as the current listener. Disable bCurrent on listeners that shouldn't take over when they begin play, and call MakeCurrent() on the one that should be used."), *VAActorName(listener), *VAActorName(CurrentListener));
 		SetCurrentListener(listener);
 	}
 
@@ -1359,7 +1492,7 @@ void AVAWorld::UnregisterListener(AVAListener* listener)
 {
 	Listeners.Remove(listener);
 
-	if (MainListener != listener)
+	if (CurrentListener != listener)
 		return;
 
 	if (Listeners.Num() > 0)
@@ -1369,25 +1502,25 @@ void AVAWorld::UnregisterListener(AVAListener* listener)
 	}
 
 	// Last listener in this world, so it keeps the shared handle and releases it in EndPlay
-	MainListener = nullptr;
+	CurrentListener = nullptr;
 }
 
 bool AVAWorld::SetCurrentListener(AVAListener* listener)
 {
-	if (MainListener == listener)
+	if (CurrentListener == listener)
 		return true;
 
-	AVAListener* previous = MainListener;
+	AVAListener* previous = CurrentListener;
 	VAEmitter* sharedHandle = previous ? previous->GetVAEmitter() : nullptr;
 
 	if (previous)
 		previous->Deactivate();
 
-	MainListener = listener;
+	CurrentListener = listener;
 
 	if (!listener->Activate(sharedHandle))
 	{
-		MainListener = nullptr;
+		CurrentListener = nullptr;
 		return false;
 	}
 
@@ -1396,15 +1529,14 @@ bool AVAWorld::SetCurrentListener(AVAListener* listener)
 		WirePendingTargets();
 
 	// A new current listener gets centred bounds whatever BoundsUpdateDistance is
-	if (World && BoundsFollow == EVABoundsFollow::Listener)
-		PlaceBounds();
+	FollowListener(true);
 
 	return true;
 }
 
 void AVAWorld::ReleaseCurrentListener(AVAListener* listener)
 {
-	if (MainListener != listener)
+	if (CurrentListener != listener)
 	{
 		listener->Deactivate();
 		return;
@@ -1425,19 +1557,19 @@ void AVAWorld::ReleaseCurrentListener(AVAListener* listener)
 
 void AVAWorld::WirePendingTargets()
 {
-	if (!MainListener)
+	if (!CurrentListener)
 		return;
 
 	for (AVAEmitter* emitter : RegisteredEmitters)
 	{
-		if (emitter->GetVAEmitter())
-			MainListener->AddTarget(emitter);
+		if (emitter->GetVAEmitter() && emitter->IsListenerTarget())
+			CurrentListener->AddTarget(emitter);
 	}
 
 	for (const FVAOneShot& oneShot : OneShots)
 	{
-		if (oneShot.Handle)
-			MainListener->AddTarget(oneShot.Handle, oneShot.Name);
+		if (oneShot.Handle && !oneShot.HeldMuffling.bSuspended)
+			CurrentListener->AddTarget(oneShot.Handle, oneShot.Name);
 	}
 }
 
@@ -1485,16 +1617,10 @@ int32 AVAWorld::GetTotalOrphanedEmitterCount()
 
 void AVAWorld::ExportWorld()
 {
-	if (!World)
-	{
-		VA_WARN_NAMED(TEXT("Cannot export world (press Play first)"));
-		return;
-	}
-
-	ExportToFile(TEXT("vaudio_export.va"));
+	ExportWorldToPath(TEXT("vaudio_export.va"));
 }
 
-bool AVAWorld::ExportToFile(const FString& Path)
+bool AVAWorld::ExportWorldToPath(const FString& Path)
 {
 	if (!World)
 	{
@@ -1535,36 +1661,36 @@ VABlueprintReal AVAWorld::GetAnalysisTime() const
 	return (VABlueprintReal)vaWorldGetAnalysisTime(World);
 }
 
-int32 AVAWorld::GetGroupedEAXCount() const
+int32 AVAWorld::GetGroupedReverbCount() const
 {
-	return World ? vaWorldGetGroupedEAXCount(World) : 0;
+	return World ? vaWorldGetGroupedReverbCount(World) : 0;
 }
 
-static const VAEAXReverb* GetGroupedEAX(VAWorld* world, int32 index)
+static const VAReverb* GetGroupedReverb(VAWorld* world, int32 index)
 {
-	if (!world || index < 0 || index >= vaWorldGetGroupedEAXCount(world))
+	if (!world || index < 0 || index >= vaWorldGetGroupedReverbCount(world))
 		return nullptr;
 
-	const VAEAXReverb** groupedEAX = vaWorldGetGroupedEAX(world);
-	return groupedEAX ? groupedEAX[index] : nullptr;
+	const VAReverb** groupedReverb = vaWorldGetGroupedReverb(world);
+	return groupedReverb ? groupedReverb[index] : nullptr;
 }
 
-float AVAWorld::GetGroupedEAXGainLF(int32 Index) const
+float AVAWorld::GetGroupedReverbGainLF(int32 Index) const
 {
-	const VAEAXReverb* eax = GetGroupedEAX(World, Index);
-	return eax ? eax->gainLF : 0.0f;
+	const VAReverb* reverb = GetGroupedReverb(World, Index);
+	return reverb ? reverb->gainLF : 0.0f;
 }
 
-float AVAWorld::GetGroupedEAXGainHF(int32 Index) const
+float AVAWorld::GetGroupedReverbGainHF(int32 Index) const
 {
-	const VAEAXReverb* eax = GetGroupedEAX(World, Index);
-	return eax ? eax->gainHF : 0.0f;
+	const VAReverb* reverb = GetGroupedReverb(World, Index);
+	return reverb ? reverb->gainHF : 0.0f;
 }
 
-float AVAWorld::GetGroupedEAXDecayTime(int32 Index) const
+float AVAWorld::GetGroupedReverbDecayTime(int32 Index) const
 {
-	const VAEAXReverb* eax = GetGroupedEAX(World, Index);
-	return eax ? eax->decayTime : 0.0f;
+	const VAReverb* reverb = GetGroupedReverb(World, Index);
+	return reverb ? reverb->decayTime : 0.0f;
 }
 
 static constexpr int32 FirstCustomMaterialId = 1000;
@@ -1574,6 +1700,8 @@ bool AVAWorld::SyncMaterials()
 	if (!World)
 		return false;
 
+	// Custom material IDs may change, which changes what the maps resolve to
+	ClearMaterialCache();
 	bool changed = false;
 
 	for (UVAMaterialBase* material : AppliedMaterials)
@@ -1586,7 +1714,7 @@ bool AVAWorld::SyncMaterials()
 		if (const UVADefaultMaterial* defaultMaterial = Cast<UVADefaultMaterial>(material))
 			defaultMaterial->RestoreWorldDefaults(this);
 		else
-			VA_ERROR_NAMED(TEXT("Custom material '%s' was removed from Materials during play. Custom materials can't be removed at runtime - primitives using it keep its last values until the level is reloaded"), *material->GetMaterialName());
+			VA_ERROR_NAMED(TEXT("Custom material '%s' was removed from Materials during play. Custom materials can't be removed at runtime - primitives using it keep its last values until the level is reloaded"), *material->GetName());
 	}
 
 	TArray<UVAMaterialBase*> applied;
@@ -1615,7 +1743,7 @@ bool AVAWorld::SyncMaterials()
 
 			if (result != VA_SUCCESS)
 			{
-				VA_ERROR_NAMED_RESULT(result, TEXT("Failed to create custom material '%s'."), *customMaterial->GetMaterialName());
+				VA_ERROR_NAMED_RESULT(result, TEXT("Failed to create custom material '%s'."), *customMaterial->GetName());
 				continue;
 			}
 
@@ -1640,8 +1768,32 @@ void AVAWorld::SetMaterials(const TArray<UVAMaterialBase*>& newMaterials)
 
 int32 AVAWorld::GetCustomMaterialId(const UVACustomMaterial* material) const
 {
-	const int32* materialId = CustomMaterialIds.Find(material);
-	return materialId ? *materialId : 0;
+	if (World)
+	{
+		const int32* materialId = CustomMaterialIds.Find(material);
+		return materialId ? *materialId : 0;
+	}
+
+	// Before play, the ID SyncMaterials will assign at BeginPlay: 1000 and up, in Materials order, skipping duplicates
+	if (!material)
+		return 0;
+
+	TArray<const UVACustomMaterial*> assigned;
+
+	for (const UVAMaterialBase* listed : Materials)
+	{
+		const UVACustomMaterial* customMaterial = Cast<UVACustomMaterial>(listed);
+
+		if (!customMaterial || assigned.Contains(customMaterial))
+			continue;
+
+		if (customMaterial == material)
+			return FirstCustomMaterialId + assigned.Num();
+
+		assigned.Add(customMaterial);
+	}
+
+	return 0;
 }
 
 bool AVAWorld::HasMaterial(const UVAMaterialBase* material) const
@@ -1651,4 +1803,44 @@ bool AVAWorld::HasMaterial(const UVAMaterialBase* material) const
 
 	const UVACustomMaterial* customMaterial = Cast<UVACustomMaterial>(material);
 	return customMaterial && GetCustomMaterialId(customMaterial) != 0;
+}
+
+bool AVAWorld::ResolveRenderMaterial(const UMaterialInterface* material, int32& outMaterialID) const
+{
+	// The material, then its parents up to the base UMaterial
+	TArray<const UMaterialInterface*> visited;
+
+	for (const UMaterialInterface* current = material; current && !visited.Contains(current);)
+	{
+		if (const FVAMaterialChoice* choice = RenderMaterialMap.Find(const_cast<UMaterialInterface*>(current)))
+			return choice->GetMaterialID(this, this, FString::Printf(TEXT(" (RenderMaterialMap entry for '%s')"), *current->GetName()), outMaterialID);
+
+		visited.Add(current);
+		const UMaterialInstance* instance = Cast<UMaterialInstance>(current);
+
+		if (instance)
+			current = instance->Parent;
+		else
+			current = nullptr;
+	}
+
+	return false;
+}
+
+void AVAWorld::ClearMaterialCache()
+{
+	RenderMaterialCache.Reset();
+	PhysicalMaterialCache.Reset();
+}
+
+bool AVAWorld::ResolvePhysicalMaterial(const UPhysicalMaterial* material, int32& outMaterialID) const
+{
+	// Unset physical materials fall back to the engine's default, which says nothing about the surface
+	if (!material || (GEngine && material == GEngine->DefaultPhysMaterial))
+		return false;
+
+	if (const FVAMaterialChoice* choice = PhysicalMaterialMap.Find(const_cast<UPhysicalMaterial*>(material)))
+		return choice->GetMaterialID(this, this, FString::Printf(TEXT(" (PhysicalMaterialMap entry for '%s')"), *material->GetName()), outMaterialID);
+
+	return false;
 }
