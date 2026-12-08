@@ -2,9 +2,6 @@
 
 Unreal Engine plugin for Vercidium Audio — raytraced audio simulation with realistic muffling, reverb, ambience and occlusion.
 
-> [!WARNING]
-> This plugin is experimental. Please raise issues on the [Support repository](https://github.com/vercidium-audio/support)
-
 This repository requires Vercidium Audio v1.12.0 to run.
 - Download the Vercidium Audio SDK from [vercidium.com](https://vercidium.com)
 
