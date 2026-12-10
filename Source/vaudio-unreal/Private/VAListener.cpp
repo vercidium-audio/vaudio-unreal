@@ -1,8 +1,9 @@
-// Human-reviewed
+// AI-created
 
 #include "VAListener.h"
 #include "VAEngineCompat.h"
 #include "VAWorld.h"
+#include "VAEmitterHandle.h"
 #include "VASource.h"
 #include "VAReverbConversion.h"
 #include "VASubmixSend.h"
@@ -126,12 +127,12 @@ void AVAListener::Deactivate()
 	Emitter = nullptr;
 }
 
-void AVAListener::AddTarget(AVAEmitter* target)
+void AVAListener::AddListenerTarget(AVAEmitter* target)
 {
-	AddTarget(target->GetVAEmitter(), VAActorName(target));
+	AddListenerTarget(target->GetVAEmitter(), VAActorName(target));
 }
 
-void AVAListener::AddTarget(VAEmitter* target, const FString& name)
+void AVAListener::AddListenerTarget(VAEmitter* target, const FString& name)
 {
 	if (!vaEmitterGetOcclusionEnabled(Emitter) && !vaEmitterGetPermeationEnabled(Emitter))
 	{
@@ -145,26 +146,7 @@ void AVAListener::AddTarget(VAEmitter* target, const FString& name)
 		return;
 	}
 
-	VAResult result = vaEmitterAddTarget(Emitter, target);
-
-	switch (result)
-	{
-		case VA_SUCCESS:
-		case VA_ALREADY_EXISTS:
-			break;
-
-		case VA_NOT_ADDED_TO_WORLD:
-			VA_ERROR_NAMED(TEXT("Failed to add target '%s' as it has not been added to the same world as this listener."), *name);
-			break;
-
-		case VA_FEATURE_DISABLED:
-			VA_ERROR_NAMED(TEXT("Failed to add target '%s' as this listener does not cast occlusion or permeation rays."), *name);
-			break;
-
-		default:
-			VA_ERROR_NAMED_RESULT(result, TEXT("Failed to add target '%s'."), *name);
-			break;
-	}
+	VAAddEmitterTarget(Emitter, target, this, name, TEXT("listener"));
 }
 
 void AVAListener::DeinitializeTypeSpecific()
@@ -213,12 +195,6 @@ void AVAListener::UpdateVAEmitter()
 {
 	Super::UpdateVAEmitter();
 
-	vaEmitterSetOcclusionRayCount(Emitter, OcclusionRayCount);
-	vaEmitterSetOcclusionBounceCount(Emitter, OcclusionBounceCount);
-	vaEmitterSetMinimumOcclusionEnergy(Emitter, MinimumOcclusionEnergy);
-	vaEmitterSetPermeationRayCount(Emitter, PermeationRayCount);
-	vaEmitterSetPermeationBounceCount(Emitter, PermeationBounceCount);
-	vaEmitterSetMinimumPermeationEnergy(Emitter, MinimumPermeationEnergy);
 	vaEmitterSetRelativeReverbInnerThreshold(Emitter, RelativeReverbInnerThreshold);
 	vaEmitterSetRelativeReverbOuterThreshold(Emitter, RelativeReverbOuterThreshold);
 	vaEmitterSetTargetClusteringEnabled(Emitter, bTargetClusteringEnabled);

@@ -1,4 +1,4 @@
-// Human-reviewed
+// AI-created
 
 #pragma once
 
@@ -62,32 +62,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayAfter = "RelativeReverbInnerThreshold"))
 	float RelativeReverbOuterThreshold = 0.8f;
 
-	// --- Muffling ---
-
-	// Number of occlusion rays cast
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
-	int32 OcclusionRayCount = 0;
-
-	// Maximum number of bounces per occlusion ray
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
-	int32 OcclusionBounceCount = 0;
-
-	// Low-frequency energy threshold below which occlusion rays stop bouncing to prevent unnecessary traversal
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0.0", ClampMax = "1.0", Delta = "0.01"))
-	float MinimumOcclusionEnergy = 0.01f;
-
-	// Number of permeation rays cast
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
-	int32 PermeationRayCount = 0;
-
-	// Number of bounces per permeation ray
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
-	int32 PermeationBounceCount = 0;
-
-	// Energy threshold below which permeation rays are cancelled to prevent unnecessary traversal
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0.0", ClampMax = "1.0", Delta = "0.01"))
-	float MinimumPermeationEnergy = 0.01f;
-
 	// --- Clustering ---
 
 	// Whether this listener groups nearby emitters into clusters, and casts occlusion and permeation rays towards each cluster's emitters in round robin. Emitters in a cluster get the same muffling
@@ -104,10 +78,10 @@ public:
 
 public:
 	// Called by AVAWorld for every non-listener emitter, so this listener calculates how muffled it is
-	void AddTarget(AVAEmitter* target);
+	void AddListenerTarget(AVAEmitter* target);
 
 	// For a handle with no actor. name is only used in errors
-	void AddTarget(VAEmitter* target, const FString& name);
+	void AddListenerTarget(VAEmitter* target, const FString& name);
 
 	// Called by AVAWorld from the SDK's OnReverbUpdated callback while this listener is current
 	void ApplyListenerReverb();
@@ -124,6 +98,4 @@ private:
 
 	UPROPERTY(Transient)
 	UVASubmixEffectReverbTonePreset* ListenerReverbTonePreset = nullptr;
-
-	bool warnedNoTargetRays = false;
 };

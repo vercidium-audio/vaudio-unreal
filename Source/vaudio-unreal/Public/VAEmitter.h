@@ -1,4 +1,4 @@
-// Human-reviewed
+// AI-created
 
 #pragma once
 
@@ -19,6 +19,19 @@ struct FVASourcePlayback;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FVAOnRaytracingComplete);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FVAOnRaytracedByListener, float, GainLF, float, GainHF);
+
+class AVAEmitter;
+
+// Broadcast on the source emitter the first time it raytraces one of its targets, with the target's low-pass filter gains as heard from the source
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FVAOnTargetRaytraced, AVAEmitter*, Target, float, GainLF, float, GainHF);
+
+// An OnTargetRaytraced broadcast queued during vaWorldUpdate
+struct FVAPendingTargetRaytraced
+{
+	TWeakObjectPtr<AVAEmitter> Target;
+	float GainLF = 0.0f;
+	float GainHF = 0.0f;
+};
 
 UCLASS(DisplayName = "VAEmitter")
 class VAUDIOUNREAL_API AVAEmitter : public AActor
@@ -107,9 +120,28 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Vercidium Audio")
 	FVAOnRaytracingComplete OnRaytracingComplete;
 
-	// Broadcast when another emitter (typically the listener) raytraces this emitter for the first time, with this emitter's target low-pass filter gains as seen by that emitter
+	// Broadcast when the listener raytraces this emitter for the first time, with this emitter's muffling low-pass filter gains as heard by the listener. Emitters targeting this one with AddTarget don't trigger it
 	UPROPERTY(BlueprintAssignable, Category = "Vercidium Audio")
 	FVAOnRaytracedByListener OnRaytracedByListener;
+
+	// Broadcast the first time this emitter raytraces a target added with AddTarget
+	UPROPERTY(BlueprintAssignable, Category = "Vercidium Audio")
+	FVAOnTargetRaytraced OnTargetRaytraced;
+
+	// Casts this emitter's occlusion and permeation rays at Target, so GetTargetMuffling says how muffled Target sounds from here. Needs occlusion or permeation rays set before this emitter begins play. Kept across world reloads
+	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio|Targets")
+	void AddTarget(AVAEmitter* Target);
+
+	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio|Targets")
+	void RemoveTarget(AVAEmitter* Target);
+
+	// True once AddTarget was called with Target, even before either emitter has joined a world. On a listener, true for every emitter it raytraces
+	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Targets")
+	bool HasTarget(AVAEmitter* Target) const;
+
+	// Target's muffling as heard from this emitter. bSuccess is false (and GainLF/GainHF are zeroed) until this emitter has raytraced Target at least once
+	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Targets")
+	void GetTargetMuffling(AVAEmitter* Target, bool& bSuccess, float& GainLF, float& GainHF) const;
 
 	// Creates the VA emitter and wires up audio components. Safe to call repeatedly: no-ops (returns true) if already registered with the world, returns false if the level's VAWorld hasn't begun play yet or initialisation failed. A listener that isn't current is registered but has no handle
 	bool TryInitializeEmitter();
@@ -117,6 +149,7 @@ public:
 	// Called from the SDK callbacks during vaWorldUpdate. The Blueprint delegates are broadcast later by FlushPendingEvents, after vaWorldUpdate returns, so a handler that spawns or destroys emitters can't re-enter the SDK
 	void QueueRaytracingComplete();
 	void QueueRaytracedByListener(float gainLF, float gainHF);
+	void QueueTargetRaytraced(AVAEmitter* target, float gainLF, float gainHF);
 	void FlushPendingEvents();
 
 	// Called from the OnRemoved callback once the SDK has removed handle from the world. The world destroys it later
@@ -174,11 +207,35 @@ public:
 
 	// --- Muffling ---
 
-	// Percentage of occlusion energy required for this emitter to be at full volume. Defaults to 15% of the other emitter's OcclusionRayCount
+	// Number of occlusion rays cast
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
+	int32 OcclusionRayCount = 0;
+
+	// Maximum number of bounces per occlusion ray
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
+	int32 OcclusionBounceCount = 0;
+
+	// Low-frequency energy threshold below which occlusion rays stop bouncing to prevent unnecessary traversal
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0.0", ClampMax = "1.0", Delta = "0.01"))
+	float MinimumOcclusionEnergy = 0.01f;
+
+	// Number of permeation rays cast
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
+	int32 PermeationRayCount = 0;
+
+	// Number of bounces per permeation ray
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0"))
+	int32 PermeationBounceCount = 0;
+
+	// Energy threshold below which permeation rays are cancelled to prevent unnecessary traversal
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0.0", ClampMax = "1.0", Delta = "0.01"))
+	float MinimumPermeationEnergy = 0.01f;
+
+	// Percentage of occlusion energy required for this emitter to be at full volume. Defaults to 15% of the OcclusionRayCount of the emitter raytracing it (usually the listener)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0.0", UIMax = "1.0", Delta = "0.001"))
 	float OcclusionEnergyCap = 0.15f;
 
-	// Percentage of permeation energy required for this emitter to be at full volume. Defaults to 15% of the other emitter's PermeationRayCount * PermeationBounceCount
+	// Percentage of permeation energy required for this emitter to be at full volume. Defaults to 15% of the PermeationRayCount * PermeationBounceCount of the emitter raytracing it (usually the listener)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Muffling", meta = (ClampMin = "0.0", UIMax = "1.0", Delta = "0.001"))
 	float PermeationEnergyCap = 0.15f;
 
@@ -339,7 +396,24 @@ protected:
 	// Updated every tick while bAffectsGroupedReverb is set
 	int32 CurrentGroupedReverbIndex = -1;
 
+	// Targets are added for every emitter in the world (listener) or each AddTarget call, so the missing rays error is only logged once
+	bool warnedNoTargetRays = false;
+
 private:
+	// Every target added with AddTarget, including ones that haven't joined this emitter's VAWorld yet
+	TArray<TWeakObjectPtr<AVAEmitter>> DesiredTargets;
+
+	// Logs an error once if this emitter can't raytrace targets. Reads the SDK handle once registered, or the properties before then
+	bool CheckTargetRays();
+
+	// Adds Target to the SDK handle if both emitters are registered in the same VAWorld
+	void WireTarget(AVAEmitter* Target);
+
+	// Called once this emitter registers, to add the targets that were waiting on either side. Prunes destroyed targets
+	void WireTargets();
+
+	void WireTargetIfWanted(AVAEmitter* Target);
+
 	bool registered = false;
 	bool failedInitialisation = false;
 	bool finalRemoval = false;
@@ -381,6 +455,7 @@ private:
 	bool pendingRaytracedByListener = false;
 	float pendingGainLF = 0.0f;
 	float pendingGainHF = 0.0f;
+	TArray<FVAPendingTargetRaytraced> pendingTargetRaytraced;
 
 	// Removes the emitter from the world and hands its handle to the world, which destroys it once the SDK has let go of it
 	void ReleaseEmitter();

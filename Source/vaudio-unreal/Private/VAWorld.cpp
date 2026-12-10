@@ -683,7 +683,7 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 		return;
 	}
 
-	CurrentListener->AddTarget(handle, name);
+	CurrentListener->AddListenerTarget(handle, name);
 
 	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
 	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange);
@@ -1455,7 +1455,7 @@ bool AVAWorld::RegisterEmitter(AVAEmitter* emitter)
 
 	// If no listener has begun play yet, SetCurrentListener wires this emitter up when one does
 	if (CurrentListener)
-		CurrentListener->AddTarget(emitter);
+		CurrentListener->AddListenerTarget(emitter);
 
 	return true;
 }
@@ -1563,13 +1563,13 @@ void AVAWorld::WirePendingTargets()
 	for (AVAEmitter* emitter : RegisteredEmitters)
 	{
 		if (emitter->GetVAEmitter() && emitter->IsListenerTarget())
-			CurrentListener->AddTarget(emitter);
+			CurrentListener->AddListenerTarget(emitter);
 	}
 
 	for (const FVAOneShot& oneShot : OneShots)
 	{
 		if (oneShot.Handle && !oneShot.HeldMuffling.bSuspended)
-			CurrentListener->AddTarget(oneShot.Handle, oneShot.Name);
+			CurrentListener->AddListenerTarget(oneShot.Handle, oneShot.Name);
 	}
 }
 
