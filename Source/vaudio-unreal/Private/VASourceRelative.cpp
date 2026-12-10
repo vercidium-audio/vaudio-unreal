@@ -140,7 +140,7 @@ void AVASourceRelative::UpdatePlayback()
 	ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener);
 }
 
-void AVASourceRelative::ApplyListenerReverbSend(FVASourcePlayback& playback, const AVAWorld* audioWorld, const UObject* reporter, TWeakObjectPtr<AVAListener>& warnedListener, float sendLevel)
+void AVASourceRelative::ApplyListenerReverbSend(FVASourcePlayback& playback, const AVAWorld* audioWorld, const UObject* reporter, TWeakObjectPtr<AVAListener>& warnedListener)
 {
 	AVAListener* listener = audioWorld ? audioWorld->GetCurrentListener() : nullptr;
 
@@ -155,5 +155,5 @@ void AVASourceRelative::ApplyListenerReverbSend(FVASourcePlayback& playback, con
 	}
 
 	USoundSubmix* submix = listener->ListenerReverbSubmix;
-	playback.SetReverbSend(submix, submix ? sendLevel : 0.0f);
+	playback.SetReverbSend(submix, submix ? 1.0f : 0.0f);
 }
