@@ -685,8 +685,8 @@ bool AVAWorld::ResolveBodyMaterial(const UPhysicalMaterial* physicalMaterial, in
 
 bool AVAWorld::ResolveCollisionMaterial(const FBodyInstance& bodyInstance, const UBodySetup* bodySetup, int32& outMaterialID) const
 {
-#if UE_VERSION_OLDER_THAN(5, 0, 0)
-	// 4.27 has no getter for the override. With no owner or body setup, the engine's lookup returns the override, else the default physical material, which is never matched
+#if UE_VERSION_OLDER_THAN(5, 6, 0)
+	// 4.27 and 5.5 have no getter for the override (5.5's is protected). With no owner or body setup, the engine's lookup returns the override, else the default physical material, which is never matched
 	UPhysicalMaterial* overrideMaterial = FBodyInstance::GetSimplePhysicalMaterial(&bodyInstance, nullptr, nullptr);
 
 	if (GEngine && overrideMaterial == GEngine->DefaultPhysMaterial)

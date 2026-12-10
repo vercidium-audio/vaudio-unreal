@@ -466,6 +466,10 @@ void UVAVisualisation::GenerateFadeNodes()
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
 	UClass* spawnTimeClass = FindObjectChecked<UClass>(ANY_PACKAGE, TEXT("MaterialExpressionPerInstanceCustomData"));
 	UMaterialExpressionPerInstanceCustomData* spawnTimeExpression = static_cast<UMaterialExpressionPerInstanceCustomData*>(createExpression(spawnTimeClass, -600, 0));
+#elif UE_VERSION_OLDER_THAN(5, 6, 0)
+	// 5.5 doesn't export it either, and has no ANY_PACKAGE, so it's found by its full path
+	UClass* spawnTimeClass = FindObjectChecked<UClass>(nullptr, TEXT("/Script/Engine.MaterialExpressionPerInstanceCustomData"));
+	UMaterialExpressionPerInstanceCustomData* spawnTimeExpression = static_cast<UMaterialExpressionPerInstanceCustomData*>(createExpression(spawnTimeClass, -600, 0));
 #else
 	UMaterialExpressionPerInstanceCustomData* spawnTimeExpression = Cast<UMaterialExpressionPerInstanceCustomData>(createExpression(UMaterialExpressionPerInstanceCustomData::StaticClass(), -600, 0));
 #endif
@@ -504,9 +508,9 @@ void UVAVisualisation::GenerateFadeNodes()
 	fadeExpression->Inputs[3].InputName = TEXT("FadeOutMs");
 	fadeExpression->Inputs[4].InputName = TEXT("DurationMs");
 	fadeExpression->Inputs[5].InputName = TEXT("MaxOpacity");
-#if !UE_VERSION_OLDER_THAN(5, 0, 0)
+#if !UE_VERSION_OLDER_THAN(5, 6, 0)
 	fadeExpression->RebuildOutputs(); // populates Outputs - CreateMaterialExpression doesn't call PostEditChangeProperty, so this never runs implicitly
-#endif // on 4.27 it isn't exported, but the UMaterialExpression constructor already adds the one unnamed output it would build
+#endif // on 4.27 and 5.5 it isn't exported, but the UMaterialExpression constructor already adds the one unnamed output it would build
 
 	// 4.27 only compiles per-instance custom data in the vertex shader, so it reaches the pixel shader's opacity through an interpolator
 #if UE_VERSION_OLDER_THAN(5, 0, 0)
