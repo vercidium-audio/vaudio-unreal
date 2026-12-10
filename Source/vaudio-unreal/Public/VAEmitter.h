@@ -132,6 +132,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio|Targets")
 	void AddTarget(AVAEmitter* Target);
 
+	// Stops casting rays at Target
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio|Targets")
 	void RemoveTarget(AVAEmitter* Target);
 
