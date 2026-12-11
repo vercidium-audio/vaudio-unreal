@@ -2,7 +2,7 @@
 
 This is a public repo for the Vercidium Audio Unreal Engine plugin. It wraps the Vercidium Audio 3D C SDK (`vaudionative`), and plays sound through Unreal's own audio mixer rather than OpenAL: muffling is a low-pass filter and volume on each audio component, and reverb uses `USubmixEffectReverbPreset`.
 
-Supported with Unreal Engine 4.27, 5.5, 5.6, 5.7 and 5.8. 4.27, 5.7 and 5.8 run on Windows (Win64), Linux (x86_64) and Mac (x86_64 for 4.27, universal for 5.7 onwards). 5.5 and 5.6 ship prebuilt for Win64 only, and Linux and Mac users of those versions build the plugin from source in a C++ project. Use `UE_VERSION_OLDER_THAN` (e.g. in `VAEngineCompat.h`) where engine APIs differ, so one source tree builds on all of them, and see "Unreal Engine 4.27" and "Unreal Engine 5.5 and 5.6" below.
+Supported with Unreal Engine 4.27, 5.5, 5.6, 5.7, 5.8 and 5.9, on Windows (Win64), Linux (x86_64) and Mac (x86_64 for 4.27, universal for 5.x). Use `UE_VERSION_OLDER_THAN` (e.g. in `VAEngineCompat.h`) where engine APIs differ, so one source tree builds on all of them, and see "Unreal Engine 4.27" and "Unreal Engine 5.5 and 5.6" below.
 
 The SDK is vendored in `Source/ThirdParty/vaudio/{include,lib/Win64,lib/Linux,lib/Mac}` and is git-ignored, never commit it. `VAudioUnreal.Build.cs` links and stages it (plus the debug window and GLFW for the dev SDK). A Blueprint-only project never builds, so nothing is staged and each platform falls back to loading it from `Source/ThirdParty/vaudio/lib/<platform>`. `FVaudioUnrealModule::StartupModule` checks the SDK's version and precision, and `FVaudioUnrealModule::IsSdkLoaded()` gates every entry point that doesn't go through a world.
 

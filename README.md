@@ -16,7 +16,7 @@ This repository requires Vercidium Audio v1.12.1 to run. Download it from [verci
 
 ## Requirements
 
-- Unreal Engine 4.27, 5.5, 5.6, 5.7 or 5.8
+- Unreal Engine 4.27, 5.5, 5.6, 5.7, 5.8 or 5.9
 - A C++ project (this plugin is a C++ module, so your project needs a `Source` folder. If you have a Blueprint-only project, Unreal will offer to create one the first time you add a C++ plugin)
 - Visual Studio (or another C++ toolchain) installed and set up for Unreal development
 - [Vercidium Audio SDK](https://vercidium.com)
@@ -25,7 +25,7 @@ This repository requires Vercidium Audio v1.12.1 to run. Download it from [verci
 
 ### 1. Add the plugin
 
-Download the zip for your engine version from the [Releases page](https://github.com/vercidium-audio/vaudio-unreal/releases) (`vaudio-unreal-4.27.zip`, `vaudio-unreal-5.5.zip`, `vaudio-unreal-5.6.zip`, `vaudio-unreal-5.7.zip` or `vaudio-unreal-5.8.zip`) and extract it into your project's `Plugins` folder. It contains the plugin source plus prebuilt binaries for Win64, Linux and Mac. The 5.5 and 5.6 zips only have prebuilt binaries for Win64, so on Linux and Mac your C++ project builds the plugin from source. On 5.x you can also clone this repository instead, which builds the plugin from source. On 4.27 you must use the zip (see [Unreal Engine 4.27](#unreal-engine-427)).
+Download the zip for your engine version from the [Releases page](https://github.com/vercidium-audio/vaudio-unreal/releases) (`vaudio-unreal-4.27.zip`, `vaudio-unreal-5.5.zip`, `vaudio-unreal-5.6.zip`, `vaudio-unreal-5.7.zip`, `vaudio-unreal-5.8.zip` or `vaudio-unreal-5.9.zip`) and extract it into your project's `Plugins` folder. It contains the plugin source plus prebuilt binaries for Win64, Linux and Mac. On 5.x you can also clone this repository instead, which builds the plugin from source. On 4.27 you must use the zip (see [Unreal Engine 4.27](#unreal-engine-427)).
 
 The `.uplugin` file must exist at:
 ```
