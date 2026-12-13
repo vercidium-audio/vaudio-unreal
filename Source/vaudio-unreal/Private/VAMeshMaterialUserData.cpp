@@ -72,6 +72,47 @@ UVAMeshMaterialUserData* UVAMeshMaterialUserData::Find(const UStaticMesh* mesh)
 	return mesh ? Cast<UVAMeshMaterialUserData>(const_cast<UStaticMesh*>(mesh)->GetAssetUserDataOfClass(UVAMeshMaterialUserData::StaticClass())) : nullptr;
 }
 
+// (mesh, slot) pairs already warned about, as these checks run many times per component and VAReport doesn't dedupe the log
+static TSet<TPair<TObjectKey<UStaticMesh>, uint32>> GWarnedMeshes;
+
+void UVAMeshMaterialUserData::WarnOncePerMesh(const UStaticMesh* mesh, uint32 slot, bool bBroken, TFunctionRef<FString()> message)
+{
+	TPair<TObjectKey<UStaticMesh>, uint32> key(mesh, slot);
+
+	if (!bBroken)
+	{
+		if (GWarnedMeshes.Num() > 0)
+			GWarnedMeshes.Remove(key);
+
+		return;
+	}
+
+	bool alreadyWarned = false;
+	GWarnedMeshes.Add(key, &alreadyWarned);
+
+	if (!alreadyWarned)
+		VAReport(ELogVerbosity::Warning, mesh, VAMessageKey(mesh, slot), message());
+}
+
+UStaticMesh* UVAMeshMaterialUserData::GetAudioMesh(const UStaticMesh* mesh)
+{
+	const UVAMeshMaterialUserData* meshDefault = Find(mesh);
+	UStaticMesh* audioMesh = meshDefault ? meshDefault->AudioMesh : nullptr;
+
+	const UVAMeshMaterialUserData* audioDefault = audioMesh && audioMesh != mesh ? Find(audioMesh) : nullptr;
+	bool isSelf = audioMesh && audioMesh == mesh;
+	bool isChain = audioDefault && audioDefault->AudioMesh;
+
+	WarnOncePerMesh(mesh, VACallSiteSlot(__FILE__, __LINE__), isSelf || isChain, [&]
+	{
+		return isSelf
+			? FString(TEXT("Its VAMeshMaterial's AudioMesh is the mesh itself, so it's ignored. Clear AudioMesh or set it to a different mesh."))
+			: FString::Printf(TEXT("Its VAMeshMaterial's AudioMesh '%s' sets its own AudioMesh '%s', which isn't followed, so '%s' is raytraced with its own geometry and settings. Set this mesh's AudioMesh to '%s' directly, or clear the AudioMesh on '%s'."), *audioMesh->GetName(), *GetNameSafe(audioDefault->AudioMesh), *audioMesh->GetName(), *GetNameSafe(audioDefault->AudioMesh), *audioMesh->GetName());
+	});
+
+	return !audioMesh || isSelf ? const_cast<UStaticMesh*>(mesh) : audioMesh;
+}
+
 void UVAMeshMaterialUserData::WarnIfOnComponent(const UActorComponent* component)
 {
 	if (!component || !const_cast<UActorComponent*>(component)->GetAssetUserDataOfClass(UVAMeshMaterialUserData::StaticClass()))

@@ -50,16 +50,28 @@ extern "C" {
 #include "vaudio.h"
 }
 
-// The component's body setup if it has simple collision, which the component uses rather than its render triangles. A spline mesh has its own, already bent along its spline
-static UBodySetup* GetSimpleCollision(const UStaticMeshComponent* meshComponent)
+// The body setup if it has any simple collision elements, else null
+static UBodySetup* WithSimpleCollision(UBodySetup* bodySetup)
 {
-	UBodySetup* bodySetup = meshComponent && meshComponent->GetStaticMesh() ? const_cast<UStaticMeshComponent*>(meshComponent)->GetBodySetup() : nullptr;
-
 	if (!bodySetup)
 		return nullptr;
 
 	const FKAggregateGeom& agg = bodySetup->AggGeom;
 	return agg.SphylElems.Num() > 0 || agg.SphereElems.Num() > 0 || agg.BoxElems.Num() > 0 || agg.ConvexElems.Num() > 0 ? bodySetup : nullptr;
+}
+
+// The body setup of the component's audio mesh (UVAMeshMaterialUserData::GetAudioMesh) if it has simple collision, which is used rather than its render triangles. A spline mesh has its own, already bent along its spline, and a redirected one has none, as the audio mesh's can't be bent
+static UBodySetup* GetSimpleCollision(const UStaticMeshComponent* meshComponent, const UStaticMesh* audioMesh)
+{
+	if (!meshComponent || !audioMesh)
+		return nullptr;
+
+	bool redirected = audioMesh != meshComponent->GetStaticMesh();
+
+	if (redirected && Cast<USplineMeshComponent>(meshComponent))
+		return nullptr;
+
+	return WithSimpleCollision(redirected ? audioMesh->GetBodySetup() : const_cast<UStaticMeshComponent*>(meshComponent)->GetBodySetup());
 }
 
 // Bends mesh-space vertices along a spline mesh's spline into component space, like the engine bends its render mesh and collision
@@ -131,14 +143,15 @@ static void ForEachBakeTargetOnActor(const AVAWorld* vaWorld, AActor* actor, FVA
 
 	for (UStaticMeshComponent* meshComponent : meshComponents)
 	{
-		UStaticMesh* mesh = meshComponent->GetStaticMesh();
+		// The audio mesh is what's raytraced and read from the bake at runtime, so it's what's baked
+		UStaticMesh* mesh = UVAMeshMaterialUserData::GetAudioMesh(meshComponent->GetStaticMesh());
 		FVAPrimitiveSettings settings;
 
 		if (!vaWorld->ResolvePrimitiveSettings(meshComponent, settings) || settings.PropagateMode == EVAPropagateMode::Colliders)
 			continue;
 
 		// Meshes with simple collision use it instead of their triangles, unless only visuals are added
-		if (GetSimpleCollision(meshComponent) && settings.PropagateMode != EVAPropagateMode::Visuals)
+		if (GetSimpleCollision(meshComponent, mesh) && settings.PropagateMode != EVAPropagateMode::Visuals)
 			continue;
 
 		visit(actor, meshComponent, mesh, settings.MeshLOD);
@@ -610,7 +623,8 @@ void AVAWorld::RefreshMeshDefaults(const UStaticMesh* mesh)
 			{
 				UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
 
-				if (meshComponent && meshComponent->GetStaticMesh() == mesh)
+				// Also the components whose mesh redirects to this one, so editing an audio mesh refreshes them
+				if (meshComponent && (meshComponent->GetStaticMesh() == mesh || UVAMeshMaterialUserData::GetAudioMesh(meshComponent->GetStaticMesh()) == mesh))
 					affected.Add(meshComponent);
 			}
 		}
@@ -708,7 +722,7 @@ bool AVAWorld::ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponen
 	if (outInvalid)
 		*outInvalid = false;
 
-	UStaticMesh* mesh = meshComponent ? meshComponent->GetStaticMesh() : nullptr;
+	UStaticMesh* mesh = UVAMeshMaterialUserData::GetAudioMesh(meshComponent ? meshComponent->GetStaticMesh() : nullptr);
 
 	if (!mesh)
 		return false;
@@ -760,7 +774,7 @@ bool AVAWorld::ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponen
 	}
 
 	// Untagged meshes use their simple collision (PropagateMode All), which is one body with one physical material, so that beats the slots. A mesh matched only by it is raytraced by its collision alone
-	UBodySetup* simpleCollision = GetSimpleCollision(meshComponent);
+	UBodySetup* simpleCollision = GetSimpleCollision(meshComponent, mesh);
 
 	if (simpleCollision && ResolveCollisionMaterial(meshComponent->BodyInstance, simpleCollision, outSettings.MaterialId))
 		return true;
@@ -859,14 +873,14 @@ bool AVAWorld::ReadRenderTriangles(UStaticMesh* staticMesh, const FVAMeshKey& ke
 
 bool AVAWorld::GetMeshRenderTriangles(UStaticMeshComponent* meshComponent, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
 {
-	UStaticMesh* staticMesh = meshComponent ? meshComponent->GetStaticMesh() : nullptr;
+	UStaticMesh* staticMesh = UVAMeshMaterialUserData::GetAudioMesh(meshComponent ? meshComponent->GetStaticMesh() : nullptr);
 	FVAPrimitiveSettings settings;
 	FVAMeshKey key;
 
 	if (!ResolvePrimitiveSettings(meshComponent, settings) || settings.PropagateMode == EVAPropagateMode::Colliders)
 		return false;
 
-	if ((settings.PropagateMode != EVAPropagateMode::Visuals && GetSimpleCollision(meshComponent)) || !MakeRenderMeshKey(staticMesh, settings, key) || !ReadRenderTriangles(staticMesh, key, outVertices, outTriangleMaterials))
+	if ((settings.PropagateMode != EVAPropagateMode::Visuals && GetSimpleCollision(meshComponent, staticMesh)) || !MakeRenderMeshKey(staticMesh, settings, key) || !ReadRenderTriangles(staticMesh, key, outVertices, outTriangleMaterials))
 		return false;
 
 	if (const USplineMeshComponent* spline = Cast<USplineMeshComponent>(meshComponent))
@@ -924,19 +938,31 @@ void AVAWorld::AddShapePrimitive(UShapeComponent* shape, const FVAPrimitiveSetti
 
 void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, const FVAPrimitiveSettings& settings, const FTransform& meshTransform)
 {
-	UStaticMesh* staticMesh = meshComponent->GetStaticMesh();
+	// The audio mesh if the component's mesh redirects to one, so placements sharing it share its SDK meshes
+	UStaticMesh* staticMesh = UVAMeshMaterialUserData::GetAudioMesh(meshComponent->GetStaticMesh());
 
 	// Ignore components with no meshes
 	if (!staticMesh)
 		return;
 
 	VAMaterialType materialType = (VAMaterialType)settings.MaterialId;
-	UBodySetup* bodySetup = GetSimpleCollision(meshComponent);
+	UBodySetup* bodySetup = GetSimpleCollision(meshComponent, staticMesh);
 	bool addedSimple = false;
 
 	// A spline mesh is bent along its own spline, so its triangles and hulls aren't shared with other placements of the mesh
 	const USplineMeshComponent* spline = Cast<USplineMeshComponent>(meshComponent);
 	const UObject* geometryOwner = spline ? (const UObject*)spline : staticMesh;
+
+	// A redirected spline mesh never uses its audio mesh's simple collision, so with Colliders it adds nothing
+	if (spline && staticMesh != meshComponent->GetStaticMesh())
+	{
+		bool collidersOnly = settings.PropagateMode == EVAPropagateMode::Colliders && WithSimpleCollision(staticMesh->GetBodySetup());
+
+		UVAMeshMaterialUserData::WarnOncePerMesh(staticMesh, VACallSiteSlot(__FILE__, __LINE__), collidersOnly, [&]
+		{
+			return FString::Printf(TEXT("Spline mesh '%s' uses this audio mesh, whose simple collision can't be bent along a spline, so it adds nothing to raytracing. Set PropagateMode on this mesh's VAMeshMaterial to Visuals or All."), *VAObjectName(meshComponent));
+		});
+	}
 
 	auto makeBinding = [&](void* primitive, EVAPrimitiveKind kind, const FTransform& elementTransform, const FVector& extent)
 	{

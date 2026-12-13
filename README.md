@@ -293,6 +293,7 @@ A Static Mesh asset can carry its own material, so every placement of it is rayt
 - `PropagateMode` chooses between simple collision, render triangles or both, and `MeshLOD` picks which LOD is raytraced.
 - It applies to every static mesh component using the mesh, including instanced and foliage meshes.
 - Editing, adding or removing a `VAMeshMaterial` during Play In Editor rebuilds the geometry straight away.
+- `AudioMesh` raytraces a simpler mesh in place of this one, e.g. a hand-made acoustic proxy of a detailed building with one material slot per surface type. Its simple collision, render triangles and slots are used, and every other setting comes from the audio mesh's own `VAMeshMaterial` (or the `VAWorld`'s maps if it has none). Audio meshes aren't chained: an audio mesh's own `AudioMesh` is ignored with a warning. Spline mesh components bend the audio mesh's render triangles and never use its simple collision. The audio mesh is what gets baked for shipping builds.
 
 #### Shape components
 

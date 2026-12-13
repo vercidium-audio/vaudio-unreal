@@ -37,31 +37,36 @@ class VAUDIOUNREAL_API UVAMeshMaterialUserData : public UAssetUserData
 	GENERATED_BODY()
 
 public:
+	// Raytrace this simpler mesh instead, e.g. a hand-made acoustic proxy of a detailed building. Its simple collision, render triangles, material slots and own VAMeshMaterial are used, and every other setting here is ignored. Not followed further if the audio mesh sets its own Audio Mesh
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio")
+	UStaticMesh* AudioMesh = nullptr;
+
 	// Used by simple collision, and by material slots whose render material and physical material aren't matched by the VAWorld
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (ShowOnlyInnerProperties, EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	FVAMaterialChoice Material;
 
 	// Materials for individual material slots of the mesh's render triangles, e.g. Glass for a building's window slot. These beat the VAWorld's matching of the slot's render material. Simple collision has no slots, so it always uses Material
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (TitleProperty = "SlotName"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (TitleProperty = "SlotName", EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	TArray<FVAMeshMaterialSlot> SlotMaterials;
 
 	// Whether permeation rays should lose a flat percentage of energy when touching this primitive, instead of calculating the distance spent inside it. Flat transmission uses the material of the triangle a ray touches
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	bool bUseFlatTransmission = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (InlineEditConditionToggle))
+	// Use PermeationMaterial for the inside of the mesh, rather than Material
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	bool bOverridePermeationMaterial = false;
 
-	// The material inside the mesh, which permeation rays lose energy to based on the distance they spend inside it. Uses Material when unset. Not used with flat transmission
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "bOverridePermeationMaterial"))
+	// The material inside the mesh, which permeation rays lose energy to based on the distance they spend inside it. Not used with flat transmission
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "AudioMesh == nullptr && bOverridePermeationMaterial", EditConditionHides))
 	FVAMaterialChoice PermeationMaterial;
 
 	// Whether simple collision or render triangles are added to the raytracing simulation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	EVAPropagateMode PropagateMode = EVAPropagateMode::All;
 
 	// Which LOD of the mesh is raytraced
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (ClampMin = "0", EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	int32 MeshLOD = 0;
 
 	// The SDK material ID in the world. Returns false and warns if it isn't in the world's Materials array
@@ -79,6 +84,12 @@ public:
 
 	// Get the mesh's VAMeshMaterial, or null if it has none
 	static UVAMeshMaterialUserData* Find(const UStaticMesh* mesh);
+
+	// The mesh that's raytraced in place of this one: its VAMeshMaterial's AudioMesh, or the mesh itself. Never follows a chain, and warns once per mesh about a chain or a mesh redirecting to itself
+	static UStaticMesh* GetAudioMesh(const UStaticMesh* mesh);
+
+	// Warns about the mesh once while bBroken stays true, keyed per mesh and slot (e.g. VACallSiteSlot). Called with bBroken false, the mesh is forgotten, so breaking it again warns again
+	static void WarnOncePerMesh(const UStaticMesh* mesh, uint32 slot, bool bBroken, TFunctionRef<FString()> message);
 
 	// Only the Static Mesh asset's VAMeshMaterial is used, so warns if the component has its own, e.g. added in the actor's Details panel
 	static void WarnIfOnComponent(const UActorComponent* component);
