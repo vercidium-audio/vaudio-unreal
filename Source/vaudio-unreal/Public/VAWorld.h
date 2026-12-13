@@ -176,7 +176,7 @@ public:
 
 	// --- Reverb ---
 
-	// One submix per grouped reverb. Must have at least 2 entries.
+	// One submix per grouped reverb. Must have at least 2 entries, and each one must be a different submix.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Reverb")
 	TArray<USoundSubmix*> GroupedSubmixes;
 

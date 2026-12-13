@@ -892,6 +892,12 @@ void AVAWorld::InitializeVAWorld()
 		else
 			VA_WARN_NAMED(TEXT("Has a null grouped submix at index %d. Please assign a submix"), i);
 
+		// Each index is its own grouped reverb, so a shared submix stacks several reverbs on one bus
+		int32 FirstIndex = Sub ? GroupedSubmixes.Find(Sub) : INDEX_NONE;
+
+		if (FirstIndex != INDEX_NONE && FirstIndex < i)
+			VA_ERROR_NAMED(TEXT("Grouped submix '%s' at index %d is also at index %d. Assign a unique submix to each index of GroupedSubmixes"), *Sub->GetName(), i, FirstIndex);
+
 		GroupedReverbPresets.Add(Preset);
 		GroupedReverbTonePresets.Add(TonePreset);
 		GroupedReverbPanPresets.Add(PanPreset);
