@@ -35,7 +35,7 @@ Reflected names are exactly the Godot node names. There is no backward compatibi
 | `AVASourceLeech` | `VASourceLeech` | A spatialised sound that reuses another emitter's muffling and reverb |
 | `AVASourceAmbient` | `VASourceAmbient` | A 2D sound filtered by the listener's ambient filter |
 | `UVAVisualisation` | `VAVisualisation` | Scene component on an emitter that draws where its rays land |
-| `UVAMeshMaterialUserData` ("VAMeshMaterial") | none (Godot tags nodes with `vercidium_audio_material` metadata) | Asset User Data on a `UStaticMesh`: a default material, per-slot materials, permeation material, `PropagateMode` and `MeshLOD` for every placement of the mesh |
+| `UVAMeshMaterialUserData` ("VAMeshMaterial") | none (Godot tags nodes with `vercidium_audio_material` metadata) | Asset User Data on a `UStaticMesh` (one on a component is ignored and warns, `WarnIfOnComponent`): a default material, per-slot materials, permeation material, `PropagateMode` and `MeshLOD` for every placement of the mesh |
 | `FVAMaterialChoice` (`VAMaterialTypes.h`) | none | A built-in `EVAMaterial` or a material asset, used by VAMeshMaterial and the VAWorld's material maps |
 | `UVADefaultMaterial`, `UVACustomMaterial` | `VADefaultMaterial`, `VACustomMaterial` | DataAssets listed in `AVAWorld::Materials` |
 | `UVAWorldSubsystem` | `find_va_world()` | Tracks the map's `AVAWorld` |

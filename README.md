@@ -92,7 +92,7 @@ When you build, the plugin copies the above dll/so/dylib files into `Binaries/Th
 
 Unreal has no ARM64 editor for Windows or Linux, so ARM64 is supported for packaged games only, e.g. for raytracing AI hearing on ARM cloud servers. The plugin is built from source when you package, against the SDK in `lib/LinuxArm64` or `lib/Win64-arm64`.
 
-- **Linux ARM64** (5.7 and 5.8): package from a Linux x64 editor with Unreal's Linux ARM64 target support, e.g. `-platform=LinuxArm64`. The packaged game's launcher is `YourProject-Arm64.sh`.
+- **Linux ARM64** (5.x): package from a Linux x64 editor with Unreal's Linux ARM64 target support, e.g. `-platform=LinuxArm64`. The packaged game's launcher is `YourProject-Arm64.sh`.
 - **Windows ARM64** (5.8 only, experimental in Unreal): install the engine's Windows ARM64 target platform component (Epic Games Launcher > Library > 5.8 > Options), then package from the x64 editor with `-platform=Win64 -clientarchitecture=arm64`, or `arm64+x64` for a game with both executables. The ARM64 and x64 SDKs are staged into separate `Binaries/ThirdParty/vaudio/Win64-arm64` and `Win64` folders. `arm64ec` uses the x64 SDK and is untested.
 
 ## Dedicated servers
@@ -284,7 +284,7 @@ A mesh without a `VAMeshMaterial` is raytraced like one with `PropagateMode = Al
 
 #### Static Mesh materials
 
-A Static Mesh asset can carry its own material, so every placement of it is raytraced, e.g. a wall mesh that's always brick. Open the mesh in the Static Mesh editor, add an entry to **Asset User Data** in its Details panel, and choose **VAMeshMaterial** (`UVAMeshMaterialUserData`). Save the mesh, and it applies in every level.
+A Static Mesh asset can carry its own material, so every placement of it is raytraced, e.g. a wall mesh that's always brick. Open the mesh in the Static Mesh editor, add an entry to **Asset User Data** in its Details panel, and choose **VAMeshMaterial** (`UVAMeshMaterialUserData`). Save the mesh, and it applies in every level. It only works on the mesh asset: a VAMeshMaterial added to a component in a placed actor's Details panel is ignored and logs a warning.
 
 - `Material` picks a built-in material (concrete, wood, glass, ...), or `MaterialAsset` a material asset, which must be in the `VAWorld`'s `Materials` array. It's used by simple collision, and by slots that have no `SlotMaterials` entry and whose render material and physical material aren't mapped.
 - `SlotMaterials` gives individual material slots (by Material Slot Name) their own material, e.g. Glass for a building's window slot, ahead of the `VAWorld`'s maps. `bIgnore` leaves a slot's triangles out, e.g. decals or foliage cards. Simple collision has no slots, so a mesh that needs per-slot materials should use `PropagateMode = Visuals`.

@@ -3,7 +3,9 @@
 #include "VAMeshMaterialUserData.h"
 #include "VAWorld.h"
 #include "VAEngineCompat.h"
+#include "VALog.h"
 #include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Components/PrimitiveComponent.h"
@@ -70,6 +72,18 @@ UVAMeshMaterialUserData* UVAMeshMaterialUserData::Find(const UStaticMesh* mesh)
 	return mesh ? Cast<UVAMeshMaterialUserData>(const_cast<UStaticMesh*>(mesh)->GetAssetUserDataOfClass(UVAMeshMaterialUserData::StaticClass())) : nullptr;
 }
 
+void UVAMeshMaterialUserData::WarnIfOnComponent(const UActorComponent* component)
+{
+	if (!component || !const_cast<UActorComponent*>(component)->GetAssetUserDataOfClass(UVAMeshMaterialUserData::StaticClass()))
+		return;
+
+	const UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
+	FString meshName = meshComponent && meshComponent->GetStaticMesh() ? FString::Printf(TEXT(" '%s'"), *meshComponent->GetStaticMesh()->GetName()) : FString();
+	const UObject* reporter = component->GetOwner() ? static_cast<const UObject*>(component->GetOwner()) : component;
+
+	VAReport(ELogVerbosity::Warning, reporter, VA_CALL_SITE_KEY(reporter), FString::Printf(TEXT("A VAMeshMaterial on a component is ignored (component '%s'). Remove it from the component and add it to the Static Mesh asset%s instead."), *component->GetName(), *meshName));
+}
+
 #if WITH_EDITOR
 void UVAMeshMaterialUserData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -88,6 +102,9 @@ void UVAMeshMaterialUserData::OnObjectPropertyChanged(UObject* object, FProperty
 
 	if (propertyName == assetUserDataName || propertyName == UStaticMesh::GetStaticMaterialsName())
 		RefreshRunningWorlds(Cast<UStaticMesh>(object));
+
+	if (propertyName == assetUserDataName)
+		WarnIfOnComponent(Cast<UActorComponent>(object));
 
 	static const FName defaultPhysMaterialName(TEXT("DefaultPhysMaterial"));
 	static const FName bodyInstanceName(TEXT("BodyInstance"));

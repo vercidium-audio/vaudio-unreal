@@ -562,6 +562,8 @@ void AVAWorld::AddComponentPrimitives(UActorComponent* component)
 	UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
 	bool invalid = false;
 
+	UVAMeshMaterialUserData::WarnIfOnComponent(meshComponent);
+
 	if (!meshComponent || !ResolvePrimitiveSettings(meshComponent, settings, &invalid))
 	{
 		if (invalid)
