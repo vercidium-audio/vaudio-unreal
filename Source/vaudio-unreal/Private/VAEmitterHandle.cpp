@@ -18,15 +18,27 @@ static void VAOnRaytracingCompleteTrampoline(VAEmitter* emitter)
 
 static void VAOnRaytracedByAnotherEmitterTrampoline(VAEmitter* source, VAEmitter* target)
 {
-	AVAEmitter* owner = static_cast<AVAEmitter*>(vaEmitterGetUserData(target));
+	AVAEmitter* targetOwner = static_cast<AVAEmitter*>(vaEmitterGetUserData(target));
 
-	if (!owner)
+	// A one-shot, or a handle its actor already released
+	if (!targetOwner)
 		return;
 
 	VALowPassFilter* filter = nullptr;
 
-	if (vaEmitterGetTargetFilter(source, target, &filter) == VA_SUCCESS)
-		owner->QueueRaytracedByListener(filter->gainLF, filter->gainHF);
+	if (vaEmitterGetTargetFilter(source, target, &filter) != VA_SUCCESS)
+		return;
+
+	// The shared listener handle's user data is always the current listener. Null means the source was released and is only waiting for the SDK to remove it
+	AVAEmitter* sourceOwner = static_cast<AVAEmitter*>(vaEmitterGetUserData(source));
+
+	if (!sourceOwner)
+		return;
+
+	if (sourceOwner->IsA<AVAListener>())
+		targetOwner->QueueRaytracedByListener(filter->gainLF, filter->gainHF);
+	else
+		sourceOwner->QueueTargetRaytraced(targetOwner, filter->gainLF, filter->gainHF);
 }
 
 static void VAOnRemovedTrampoline(VAEmitter* emitter)
@@ -135,7 +147,33 @@ void VAResumeHandle(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& h
 	AVAListener* listener = world ? world->GetCurrentListener() : nullptr;
 
 	if (listener && listener->GetVAEmitter())
-		listener->AddTarget(handle, name);
+		listener->AddListenerTarget(handle, name);
+}
+
+VAResult VAAddEmitterTarget(VAEmitter* source, VAEmitter* target, const UObject* logContext, const FString& targetName, const TCHAR* sourceKind)
+{
+	VAResult result = vaEmitterAddTarget(source, target);
+
+	switch (result)
+	{
+		case VA_SUCCESS:
+		case VA_ALREADY_EXISTS:
+			break;
+
+		case VA_NOT_ADDED_TO_WORLD:
+			VAReport(ELogVerbosity::Error, logContext, VA_CALL_SITE_KEY(logContext), FString::Printf(TEXT("Failed to add target '%s' as it has not been added to the same world as this %s."), *targetName, sourceKind));
+			break;
+
+		case VA_FEATURE_DISABLED:
+			VAReport(ELogVerbosity::Error, logContext, VA_CALL_SITE_KEY(logContext), FString::Printf(TEXT("Failed to add target '%s' as this %s does not cast occlusion or permeation rays."), *targetName, sourceKind));
+			break;
+
+		default:
+			VAReport(ELogVerbosity::Error, logContext, VA_CALL_SITE_KEY(logContext), FString::Printf(TEXT("Failed to add target '%s'."), *targetName) + VA_RESULT_SUFFIX(result));
+			break;
+	}
+
+	return result;
 }
 
 void VAUpdateHeldMuffling(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& held)

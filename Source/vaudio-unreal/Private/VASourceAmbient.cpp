@@ -110,14 +110,14 @@ void AVASourceAmbient::Tick(float DeltaTime)
 
 	Playback.SetFilter(gainLF, gainHF, audioWorld->ReferenceFrequencyHF);
 
-	// Set after the filter, as the send level is compensated by gainLF. Sending gainLF muffles the send's volume like the dry path
+	// The send is tapped after the source's volume (gainLF) but before its low pass, so a send level of 1 gives the reverb the sound at the dry path's volume, unmuffled in HF
 	switch (ReverbSend)
 	{
 		case EVAAmbientReverbSend::ListenerReverbSubmix:
-			AVASourceRelative::ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener, gainLF);
+			AVASourceRelative::ApplyListenerReverbSend(Playback, audioWorld, this, WarnedListener);
 			break;
 		case EVAAmbientReverbSend::Custom:
-			Playback.SetReverbSend(CustomReverbSubmix, CustomReverbSubmix ? gainLF : 0.0f);
+			Playback.SetReverbSend(CustomReverbSubmix, CustomReverbSubmix ? 1.0f : 0.0f);
 			break;
 		default:
 			Playback.SetReverbSend(nullptr, 0.0f);

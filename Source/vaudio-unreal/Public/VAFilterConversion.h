@@ -46,8 +46,7 @@ constexpr bool VA_REVERB_GAIN_ON_OUTPUT = true;
 constexpr float VA_MAX_GROUPED_REVERB_SEND_LEVEL = 20.0f;
 #endif
 
-// TODO - this is outdated, we now apply a custom low-pass filter to the output of reverb. The signal sent into the reverb submix should be un-muffled
-// Pre-attenuation submix sends are tapped after the source's volume, so dividing by the volume sends the unmuffled signal to reverb, like Godot's fullReverb. This undershoots when the result would be above MaxSendLevel
+// Pre-attenuation submix sends are tapped after the source's volume (gainLF) but before its low pass, so dividing by the volume sends the unmuffled signal to reverb, like Godot's fullReverb. The reverb's own muffling is then applied to the submix's output, by the tone and pan effects. This undershoots when the result would be above MaxSendLevel
 inline float VACompensateReverbSendLevel(float SendLevel, float Volume, float MaxSendLevel = 1.0f)
 {
 	if (SendLevel <= 0.0f)

@@ -64,7 +64,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
 	USoundSubmix* GetReverbSubmix() const { return Playback.GetReverbSubmix(); }
 
-	// TODO - low-pass is now applied after the submix, as a custom filter. ReverbSendLevel should always be 1 then?
+	// 1 while it has a reverb submix, else 0. The send is tapped after the volume, so the reverb hears it at the same volume as the dry path
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio|Reverb")
 	float GetReverbSendLevel() const { return Playback.GetReverbSendLevel(); }
 

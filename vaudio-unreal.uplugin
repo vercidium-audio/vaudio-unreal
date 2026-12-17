@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 2200,
-	"VersionName": "1.12.0",
+	"Version": 2210,
+	"VersionName": "1.12.1",
 	"FriendlyName": "Vercidium Audio",
 	"Description": "Raytraced audio simulation, powered by the Vercidium Audio C SDK.",
 	"Category": "Audio",

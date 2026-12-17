@@ -12,7 +12,10 @@
 
 #include "vaudio.h"
 
-#if !PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#include <delayimp.h>
+#else
 #include <dlfcn.h>
 #endif
 
@@ -100,6 +103,17 @@ void FVaudioUnrealModule::LoadSdk()
 		VA_ERROR(TEXT("The Vercidium Audio SDK library at '%s' is the %s precision build, but the plugin needs the %s precision one (%s) on this engine version. Copy its header and libraries into the plugin's Source/ThirdParty/vaudio folder."), *libraryPath, libraryPrecision, TEXT(VA_SDK_PRECISION_NAME), TEXT(VA_SDK_FOLDER_NAME));
 		return;
 	}
+
+#if PLATFORM_WINDOWS
+	// Bind every delay-loaded SDK function now, so no call goes through the linker's delay-load stub. On a Clang-built engine, functions first called through the stub received garbage float arguments
+	HRESULT bindResult = __HrLoadAllImportsForDll(TCHAR_TO_ANSI(VA_LIBRARY_NAME));
+
+	if (FAILED(bindResult))
+	{
+		VA_ERROR(TEXT("Failed to bind the Vercidium Audio SDK's functions from '%s' (HRESULT 0x%08x)."), *libraryPath, (uint32)bindResult);
+		return;
+	}
+#endif
 
 	GSdkLoaded = true;
 	VA_LOG(TEXT("Loaded Vercidium Audio SDK v%d.%d.%d from '%s'"), major, minor, patch, *libraryPath);

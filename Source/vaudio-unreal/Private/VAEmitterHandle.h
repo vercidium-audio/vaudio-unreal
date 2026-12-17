@@ -1,4 +1,4 @@
-// Human-reviewed
+// AI-created
 
 #pragma once
 
@@ -49,6 +49,13 @@ void VAPushNonOneShotProperties(VAEmitter* handle, const TSource& source)
 {
 	vaEmitterSetHasRelativeReverb(handle, source.bHasRelativeReverb);
 
+	vaEmitterSetOcclusionRayCount(handle, source.OcclusionRayCount);
+	vaEmitterSetOcclusionBounceCount(handle, source.OcclusionBounceCount);
+	vaEmitterSetMinimumOcclusionEnergy(handle, source.MinimumOcclusionEnergy);
+	vaEmitterSetPermeationRayCount(handle, source.PermeationRayCount);
+	vaEmitterSetPermeationBounceCount(handle, source.PermeationBounceCount);
+	vaEmitterSetMinimumPermeationEnergy(handle, source.MinimumPermeationEnergy);
+
 	vaEmitterSetAmbientOcclusionRayCount(handle, source.AmbientOcclusionRayCount);
 	vaEmitterSetAmbientOcclusionBounceCount(handle, source.AmbientOcclusionBounceCount);
 	vaEmitterSetAmbientOcclusionEnergyCap(handle, source.AmbientOcclusionEnergyCap);
@@ -90,6 +97,9 @@ void VASuspendHandle(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& 
 
 // Casts its rays again and makes it a listener target again, keeping the held muffling until the listener has raytraced it. With no listener, WirePendingTargets adds it when one begins play
 void VAResumeHandle(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& held, const FString& name);
+
+// vaEmitterAddTarget, reporting failures other than VA_ALREADY_EXISTS against logContext. sourceKind ("listener" or "emitter") names the source in the message
+VAResult VAAddEmitterTarget(VAEmitter* source, VAEmitter* target, const UObject* logContext, const FString& targetName, const TCHAR* sourceKind);
 
 // Drops the held muffling once a resumed handle has been raytraced by the listener again. Call every tick
 void VAUpdateHeldMuffling(VAEmitter* handle, const AVAWorld* world, FVAHeldMuffling& held);

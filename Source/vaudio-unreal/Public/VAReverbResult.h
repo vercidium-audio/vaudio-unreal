@@ -1,4 +1,4 @@
-// Human-created
+// AI-created
 
 #pragma once
 
@@ -19,6 +19,14 @@ struct FVAReverbResult
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	float ReturnedPercent = 0.0f;
 
+	// Low-frequency reverberation decay time from the echogram, in seconds. Calculated using RT20/RT30/RT60 method
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float DecayTimeLF = 0.0f;
+
+	// High-frequency reverberation decay time from the echogram, in seconds. Calculated using RT20/RT30/RT60 method
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float DecayTimeHF = 0.0f;
+
 	// Average low-frequency absorption of all surfaces hit by reverb rays
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	float MaterialAbsorptionLF = 0.0f;
@@ -26,6 +34,10 @@ struct FVAReverbResult
 	// Average high-frequency absorption of all surfaces hit by reverb rays
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
 	float MaterialAbsorptionHF = 0.0f;
+
+	// Average absorption of all surfaces hit by reverb rays
+	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")
+	float MaterialAbsorption = 0.0f;
 
 	// Average roughness of all surfaces hit by reverb rays
 	UPROPERTY(BlueprintReadOnly, Category = "Vercidium Audio|Reverb")

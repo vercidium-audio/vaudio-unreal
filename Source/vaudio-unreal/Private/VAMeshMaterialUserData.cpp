@@ -3,7 +3,9 @@
 #include "VAMeshMaterialUserData.h"
 #include "VAWorld.h"
 #include "VAEngineCompat.h"
+#include "VALog.h"
 #include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Components/PrimitiveComponent.h"
@@ -70,6 +72,59 @@ UVAMeshMaterialUserData* UVAMeshMaterialUserData::Find(const UStaticMesh* mesh)
 	return mesh ? Cast<UVAMeshMaterialUserData>(const_cast<UStaticMesh*>(mesh)->GetAssetUserDataOfClass(UVAMeshMaterialUserData::StaticClass())) : nullptr;
 }
 
+// (mesh, slot) pairs already warned about, as these checks run many times per component and VAReport doesn't dedupe the log
+static TSet<TPair<TObjectKey<UStaticMesh>, uint32>> GWarnedMeshes;
+
+void UVAMeshMaterialUserData::WarnOncePerMesh(const UStaticMesh* mesh, uint32 slot, bool bBroken, TFunctionRef<FString()> message)
+{
+	TPair<TObjectKey<UStaticMesh>, uint32> key(mesh, slot);
+
+	if (!bBroken)
+	{
+		if (GWarnedMeshes.Num() > 0)
+			GWarnedMeshes.Remove(key);
+
+		return;
+	}
+
+	bool alreadyWarned = false;
+	GWarnedMeshes.Add(key, &alreadyWarned);
+
+	if (!alreadyWarned)
+		VAReport(ELogVerbosity::Warning, mesh, VAMessageKey(mesh, slot), message());
+}
+
+UStaticMesh* UVAMeshMaterialUserData::GetAudioMesh(const UStaticMesh* mesh)
+{
+	const UVAMeshMaterialUserData* meshDefault = Find(mesh);
+	UStaticMesh* audioMesh = meshDefault ? meshDefault->AudioMesh : nullptr;
+
+	const UVAMeshMaterialUserData* audioDefault = audioMesh && audioMesh != mesh ? Find(audioMesh) : nullptr;
+	bool isSelf = audioMesh && audioMesh == mesh;
+	bool isChain = audioDefault && audioDefault->AudioMesh;
+
+	WarnOncePerMesh(mesh, VACallSiteSlot(__FILE__, __LINE__), isSelf || isChain, [&]
+	{
+		return isSelf
+			? FString(TEXT("Its VAMeshMaterial's AudioMesh is the mesh itself, so it's ignored. Clear AudioMesh or set it to a different mesh."))
+			: FString::Printf(TEXT("Its VAMeshMaterial's AudioMesh '%s' sets its own AudioMesh '%s', which isn't followed, so '%s' is raytraced with its own geometry and settings. Set this mesh's AudioMesh to '%s' directly, or clear the AudioMesh on '%s'."), *audioMesh->GetName(), *GetNameSafe(audioDefault->AudioMesh), *audioMesh->GetName(), *GetNameSafe(audioDefault->AudioMesh), *audioMesh->GetName());
+	});
+
+	return !audioMesh || isSelf ? const_cast<UStaticMesh*>(mesh) : audioMesh;
+}
+
+void UVAMeshMaterialUserData::WarnIfOnComponent(const UActorComponent* component)
+{
+	if (!component || !const_cast<UActorComponent*>(component)->GetAssetUserDataOfClass(UVAMeshMaterialUserData::StaticClass()))
+		return;
+
+	const UStaticMeshComponent* meshComponent = Cast<UStaticMeshComponent>(component);
+	FString meshName = meshComponent && meshComponent->GetStaticMesh() ? FString::Printf(TEXT(" '%s'"), *meshComponent->GetStaticMesh()->GetName()) : FString();
+	const UObject* reporter = component->GetOwner() ? static_cast<const UObject*>(component->GetOwner()) : component;
+
+	VAReport(ELogVerbosity::Warning, reporter, VA_CALL_SITE_KEY(reporter), FString::Printf(TEXT("A VAMeshMaterial on a component is ignored (component '%s'). Remove it from the component and add it to the Static Mesh asset%s instead."), *component->GetName(), *meshName));
+}
+
 #if WITH_EDITOR
 void UVAMeshMaterialUserData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -88,6 +143,9 @@ void UVAMeshMaterialUserData::OnObjectPropertyChanged(UObject* object, FProperty
 
 	if (propertyName == assetUserDataName || propertyName == UStaticMesh::GetStaticMaterialsName())
 		RefreshRunningWorlds(Cast<UStaticMesh>(object));
+
+	if (propertyName == assetUserDataName)
+		WarnIfOnComponent(Cast<UActorComponent>(object));
 
 	static const FName defaultPhysMaterialName(TEXT("DefaultPhysMaterial"));
 	static const FName bodyInstanceName(TEXT("BodyInstance"));

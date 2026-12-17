@@ -200,6 +200,9 @@ void AVAWorld::SetBoundsUpdateDistance(float distance)
 	ReclampBoundsSize();
 }
 
+// Logs an error naming the property when the SDK rejects its value, instead of silently keeping the previous one
+#define VA_SET_WORLD_SETTING(Setter, SdkValue, Name, Value) { VAResult result = Setter(World, SdkValue); if (result != VA_SUCCESS && result != VA_UNCHANGED) VA_ERROR_NAMED_RESULT(result, TEXT("Failed to set %s to %s, so the previous value is kept."), TEXT(Name), *LexToString(Value)); }
+
 void AVAWorld::UpdateVAWorld()
 {
 	vaWorldSetName(World, TCHAR_TO_UTF8(*(WorldName.IsEmpty() ? VAActorName(this) : WorldName)));
@@ -216,9 +219,9 @@ void AVAWorld::UpdateVAWorld()
 	FollowListener(true);
 
 	// World config
-	vaWorldSetInverseSpeedOfSound(World, 1.0f / FMath::Max(0.0001f, SpeedOfSound));
-	vaWorldSetMetersPerUnit(World, FMath::Max(0.0001f, MetersPerUnit));
-	vaWorldSetEpsilon(World, Epsilon);
+	VA_SET_WORLD_SETTING(vaWorldSetInverseSpeedOfSound, 1.0f / FMath::Max(0.0001f, SpeedOfSound), "SpeedOfSound", SpeedOfSound);
+	VA_SET_WORLD_SETTING(vaWorldSetMetersPerUnit, FMath::Max(0.0001f, MetersPerUnit), "MetersPerUnit", MetersPerUnit);
+	VA_SET_WORLD_SETTING(vaWorldSetEpsilon, Epsilon, "Epsilon", Epsilon);
 	vaWorldSetEmittersOutsideTheWorldAreMuffled(World, bEmittersOutsideTheWorldAreMuffled);
 	vaWorldSetOcclusionRaysLoseEnergyFromWorldBounds(World, bOcclusionRaysLoseEnergyFromWorldBounds);
 
@@ -229,20 +232,22 @@ void AVAWorld::UpdateVAWorld()
 	vaWorldSetPendingShutdown(World, bPendingShutdown);
 
 	// Air absorption
-	vaWorldSetReferenceFrequencyLF(World, ReferenceFrequencyLF);
-	vaWorldSetReferenceFrequencyHF(World, ReferenceFrequencyHF);
+	VA_SET_WORLD_SETTING(vaWorldSetReferenceFrequencyLF, ReferenceFrequencyLF, "ReferenceFrequencyLF", ReferenceFrequencyLF);
+	VA_SET_WORLD_SETTING(vaWorldSetReferenceFrequencyHF, ReferenceFrequencyHF, "ReferenceFrequencyHF", ReferenceFrequencyHF);
 
 	if (bAirAbsorptionEnabled)
 	{
-		vaWorldSetAirAbsorptionHumidity(World, Humidity);
-		vaWorldSetAirAbsorptionTemperature(World, Temperature);
-		vaWorldSetAirAbsorptionPressure(World, Pressure);
+		VA_SET_WORLD_SETTING(vaWorldSetAirAbsorptionHumidity, Humidity, "Humidity", Humidity);
+		VA_SET_WORLD_SETTING(vaWorldSetAirAbsorptionTemperature, Temperature, "Temperature", Temperature);
+		VA_SET_WORLD_SETTING(vaWorldSetAirAbsorptionPressure, Pressure, "Pressure", Pressure);
 	}
 	else
 	{
 		vaWorldSetAirAbsorption(World, nullptr);
 	}
 }
+
+#undef VA_SET_WORLD_SETTING
 
 #if WITH_EDITOR
 bool UVAWorldBoundsComponent::CanEditChange(const FProperty* InProperty) const
@@ -683,7 +688,7 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 		return;
 	}
 
-	CurrentListener->AddTarget(handle, name);
+	CurrentListener->AddListenerTarget(handle, name);
 
 	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
 	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange);
@@ -891,6 +896,12 @@ void AVAWorld::InitializeVAWorld()
 		}
 		else
 			VA_WARN_NAMED(TEXT("Has a null grouped submix at index %d. Please assign a submix"), i);
+
+		// Each index is its own grouped reverb, so a shared submix stacks several reverbs on one bus
+		int32 FirstIndex = Sub ? GroupedSubmixes.Find(Sub) : INDEX_NONE;
+
+		if (FirstIndex != INDEX_NONE && FirstIndex < i)
+			VA_ERROR_NAMED(TEXT("Grouped submix '%s' at index %d is also at index %d. Assign a unique submix to each index of GroupedSubmixes"), *Sub->GetName(), i, FirstIndex);
 
 		GroupedReverbPresets.Add(Preset);
 		GroupedReverbTonePresets.Add(TonePreset);
@@ -1455,7 +1466,7 @@ bool AVAWorld::RegisterEmitter(AVAEmitter* emitter)
 
 	// If no listener has begun play yet, SetCurrentListener wires this emitter up when one does
 	if (CurrentListener)
-		CurrentListener->AddTarget(emitter);
+		CurrentListener->AddListenerTarget(emitter);
 
 	return true;
 }
@@ -1563,13 +1574,13 @@ void AVAWorld::WirePendingTargets()
 	for (AVAEmitter* emitter : RegisteredEmitters)
 	{
 		if (emitter->GetVAEmitter() && emitter->IsListenerTarget())
-			CurrentListener->AddTarget(emitter);
+			CurrentListener->AddListenerTarget(emitter);
 	}
 
 	for (const FVAOneShot& oneShot : OneShots)
 	{
 		if (oneShot.Handle && !oneShot.HeldMuffling.bSuspended)
-			CurrentListener->AddTarget(oneShot.Handle, oneShot.Name);
+			CurrentListener->AddListenerTarget(oneShot.Handle, oneShot.Name);
 	}
 }
 

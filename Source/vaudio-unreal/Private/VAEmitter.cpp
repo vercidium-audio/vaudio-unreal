@@ -1,4 +1,4 @@
-// Human-reviewed
+// AI-created
 
 #include "VAEmitter.h"
 #include "VAEngineCompat.h"
@@ -142,6 +142,7 @@ void AVAEmitter::OnWorldUnregistered()
 	AudioWorld = nullptr;
 	pendingRaytracingComplete = false;
 	pendingRaytracedByListener = false;
+	pendingTargetRaytraced.Reset();
 
 	WaitForWorld();
 }
@@ -215,6 +216,7 @@ bool AVAEmitter::TryInitializeEmitter()
 	}
 
 	registered = true;
+	WireTargets();
 	return true;
 }
 
@@ -374,6 +376,15 @@ void AVAEmitter::QueueRaytracedByListener(float gainLF, float gainHF)
 	AudioWorld->QueueEmitterEvents(this);
 }
 
+void AVAEmitter::QueueTargetRaytraced(AVAEmitter* target, float gainLF, float gainHF)
+{
+	FVAPendingTargetRaytraced& pending = pendingTargetRaytraced.AddDefaulted_GetRef();
+	pending.Target = target;
+	pending.GainLF = gainLF;
+	pending.GainHF = gainHF;
+	AudioWorld->QueueEmitterEvents(this);
+}
+
 void AVAEmitter::FlushPendingEvents()
 {
 	if (pendingRaytracingComplete)
@@ -387,6 +398,20 @@ void AVAEmitter::FlushPendingEvents()
 	{
 		pendingRaytracedByListener = false;
 		OnRaytracedByListener.Broadcast(pendingGainLF, pendingGainHF);
+	}
+
+	// Moved out first, since a handler can queue more or end this emitter's world
+	TArray<FVAPendingTargetRaytraced> targetEvents = MoveTemp(pendingTargetRaytraced);
+	pendingTargetRaytraced.Reset();
+
+	for (const FVAPendingTargetRaytraced& pending : targetEvents)
+	{
+		if (!IsValid(this))
+			return;
+
+		if (AVAEmitter* target = pending.Target.Get())
+			if (IsValid(target))
+				OnTargetRaytraced.Broadcast(target, pending.GainLF, pending.GainHF);
 	}
 }
 
@@ -494,6 +519,14 @@ void AVAEmitter::GetReverbResult(bool& bSuccess, FVAReverbResult& Result) const
 	}
 
 	bSuccess = true;
+	Result.OutsidePercent = reverb->outsidePercent;
+	Result.ReturnedPercent = reverb->returnedPercent;
+	Result.DecayTimeLF = reverb->decayTimeLF;
+	Result.DecayTimeHF = reverb->decayTimeHF;
+	Result.MaterialAbsorptionLF = reverb->materialAbsorptionLF;
+	Result.MaterialAbsorptionHF = reverb->materialAbsorptionHF;
+	Result.MaterialAbsorption = reverb->materialAbsorption;
+	Result.MaterialRoughness = reverb->materialRoughness;
 	Result.ReflectionsDelay = reverb->reflectionsDelay;
 	Result.Density = reverb->density;
 	Result.Diffusion = reverb->diffusion;
@@ -520,8 +553,6 @@ void AVAEmitter::GetReverbResult(bool& bSuccess, FVAReverbResult& Result) const
 	Result.LowShelfGain = reverb->lowShelfGain;
 	Result.WetLevel = reverb->wetLevel;
 	Result.EarlyLateMix = reverb->earlyLateMix;
-
-	// TODO - copy new fields
 }
 
 void AVAEmitter::GetAmbientFilterResult(bool& bSuccess, float& GainLF, float& GainHF) const
@@ -563,6 +594,147 @@ void AVAEmitter::GetMufflingFilterResult(bool& bSuccess, float& GainLF, float& G
 	bSuccess = true;
 	GainLF = MufflingFilter->gainLF;
 	GainHF = MufflingFilter->gainHF;
+}
+
+void AVAEmitter::AddTarget(AVAEmitter* Target)
+{
+	// The shared listener handle moves between listener actors, and already targets every emitter
+	if (IsA<AVAListener>())
+	{
+		VA_WARN_NAMED(TEXT("AddTarget has no effect on a listener, as it already raytraces every emitter. Use an emitter attached to the listener instead"));
+		return;
+	}
+
+	if (!Target)
+	{
+		VA_ERROR_NAMED(TEXT("Failed to add a null target."));
+		return;
+	}
+
+	if (Target == this)
+	{
+		VA_ERROR_NAMED(TEXT("Failed to add itself as a target, as an emitter cannot target itself."));
+		return;
+	}
+
+	if (Target->IsA<AVAListener>())
+	{
+		VA_ERROR_NAMED(TEXT("Failed to add target '%s' as a listener cannot be a target. Target an emitter attached to the player instead."), *VAActorName(Target));
+		return;
+	}
+
+	if (HasTarget(Target))
+		return;
+
+	// Kept even without rays, so it's raytraced if the counts are pushed later in the editor
+	DesiredTargets.Add(Target);
+
+	if (CheckTargetRays())
+		WireTarget(Target);
+}
+
+bool AVAEmitter::CheckTargetRays()
+{
+	const bool castsRays = registered && Emitter
+		? vaEmitterGetOcclusionEnabled(Emitter) || vaEmitterGetPermeationEnabled(Emitter)
+		: (OcclusionRayCount > 0 && OcclusionBounceCount > 0) || (PermeationRayCount > 0 && PermeationBounceCount > 0);
+
+	if (!castsRays && !warnedNoTargetRays)
+	{
+		VA_ERROR_NAMED(TEXT("Cannot raytrace targets as this emitter does not cast occlusion or permeation rays. Set its occlusion or permeation ray and bounce counts before it begins play."));
+		warnedNoTargetRays = true;
+	}
+
+	return castsRays;
+}
+
+void AVAEmitter::WireTarget(AVAEmitter* Target)
+{
+	// The SDK refuses changes to a handle that's being removed
+	if (!registered || !Emitter || finalRemoval || !Target->registered || !Target->Emitter || Target->finalRemoval)
+		return;
+
+	if (AudioWorld != Target->AudioWorld)
+	{
+		VA_ERROR_NAMED(TEXT("Failed to add target '%s' as it's in a different VAWorld. It's added once both emitters are in the same VAWorld."), *VAActorName(Target));
+		return;
+	}
+
+	VAAddEmitterTarget(Emitter, Target->Emitter, this, VAActorName(Target), TEXT("emitter"));
+}
+
+void AVAEmitter::WireTargets()
+{
+	DesiredTargets.RemoveAll([](const TWeakObjectPtr<AVAEmitter>& target) { return !target.IsValid(); });
+
+	if (DesiredTargets.Num() > 0 && CheckTargetRays())
+	{
+		for (const TWeakObjectPtr<AVAEmitter>& target : DesiredTargets)
+			WireTarget(target.Get());
+	}
+
+	// Sources that added this emitter before it joined the VAWorld
+	for (AVAEmitter* other : AudioWorld->GetRegisteredEmitters())
+	{
+		if (other != this)
+			other->WireTargetIfWanted(this);
+	}
+}
+
+void AVAEmitter::WireTargetIfWanted(AVAEmitter* Target)
+{
+	if (DesiredTargets.Contains(Target) && CheckTargetRays())
+		WireTarget(Target);
+}
+
+void AVAEmitter::RemoveTarget(AVAEmitter* Target)
+{
+	if (IsA<AVAListener>())
+	{
+		VA_WARN_NAMED(TEXT("RemoveTarget has no effect on a listener, as it must raytrace every emitter to muffle it"));
+		return;
+	}
+
+	if (!Target || DesiredTargets.Remove(Target) == 0)
+		return;
+
+	if (!Emitter || finalRemoval || !Target->Emitter)
+		return;
+
+	VAResult result = vaEmitterRemoveTarget(Emitter, Target->Emitter);
+
+	if (result != VA_SUCCESS && result != VA_NOT_FOUND)
+		VA_ERROR_NAMED_RESULT(result, TEXT("Failed to remove target '%s'."), *VAActorName(Target));
+}
+
+bool AVAEmitter::HasTarget(AVAEmitter* Target) const
+{
+	if (!IsValid(Target))
+		return false;
+
+	// The shared handle targets every registered emitter
+	if (IsA<AVAListener>())
+		return Emitter && Target->Emitter && vaEmitterHasTarget(Emitter, Target->Emitter) == VA_TRUE;
+
+	return DesiredTargets.Contains(Target);
+}
+
+void AVAEmitter::GetTargetMuffling(AVAEmitter* Target, bool& bSuccess, float& GainLF, float& GainHF) const
+{
+	VALowPassFilter* filter = nullptr;
+
+	// Not raytraced yet, or either emitter isn't in a VAWorld
+	if (!IsValid(Target) || !Emitter || !Target->Emitter || vaEmitterGetTargetFilter(Emitter, Target->Emitter, &filter) != VA_SUCCESS || !filter)
+	{
+		bSuccess = false;
+		GainLF = 0.0f;
+		GainHF = 0.0f;
+		return;
+	}
+
+	bSuccess = true;
+	GainLF = filter->gainLF;
+	GainHF = filter->gainHF;
 }
 
 int32 AVAEmitter::GetReverbSendGroupedReverbIndex() const
