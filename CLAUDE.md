@@ -1,14 +1,12 @@
 # Overview
 
-This is a public repo for the Vercidium Audio Unreal Engine plugin. It wraps the Vercidium Audio 3D C SDK (`vaudionative`), and plays sound through Unreal's own audio mixer rather than OpenAL: muffling is a low-pass filter and volume on each audio component, and reverb uses `USubmixEffectReverbPreset`.
+This is a public repo for the Vercidium Audio Unreal Engine plugin. It wraps the Vercidium Audio 3D C SDK (`vaudionative`), and plays sound through Unreal's own audio mixer. Muffling is a low-pass filter and volume on each audio component, and reverb uses `USubmixEffectReverbPreset`.
 
-Supported with Unreal Engine 4.27, 5.5, 5.6, 5.7, 5.8 and 5.9, on Windows (Win64), Linux (x86_64) and Mac (x86_64 for 4.27, universal for 5.x). Use `UE_VERSION_OLDER_THAN` (e.g. in `VAEngineCompat.h`) where engine APIs differ, so one source tree builds on all of them, and see "Unreal Engine 4.27" and "Unreal Engine 5.5 and 5.6" below.
+Supports Unreal Engine 4.27, 5.5, 5.6, 5.7, 5.8 and 5.9, on Windows (x64 and ARM64 on 5.7 onwards), Linux (x64 and ARM64 on 5.x) and Mac (x86_64 for 4.27, universal for 5.x). Use `UE_VERSION_OLDER_THAN` (e.g. in `VAEngineCompat.h`) where engine APIs differ, so one source tree builds on all of them, and see "Unreal Engine 4.27" and "Unreal Engine 5.5 and 5.6" below.
 
-The SDK is vendored in `Source/ThirdParty/vaudio/{include,lib/Win64,lib/Linux,lib/Mac}` and is git-ignored, never commit it. `VAudioUnreal.Build.cs` links and stages it (plus the debug window and GLFW for the dev SDK). A Blueprint-only project never builds, so nothing is staged and each platform falls back to loading it from `Source/ThirdParty/vaudio/lib/<platform>`. `FVaudioUnrealModule::StartupModule` checks the SDK's version and precision, and `FVaudioUnrealModule::IsSdkLoaded()` gates every entry point that doesn't go through a world.
+The SDK is vendored in `Source/ThirdParty/vaudio/{include,lib}` and is git-ignored, never commit it. `VAudioUnreal.Build.cs` links and stages it (plus the debug window and GLFW for the dev SDK). A Blueprint-only project never builds, so nothing is staged and each platform falls back to loading it from `Source/ThirdParty/vaudio/lib/<platform>`. `FVaudioUnrealModule::StartupModule` checks the SDK's version and precision, and `FVaudioUnrealModule::IsSdkLoaded()` gates every entry point that doesn't go through a world.
 
 The SDK's precision matches `FVector`'s: 5.x uses the double precision SDK and 4.27 the single precision one, picked in `VAEngineCompat.h` and guarded by a `static_assert` in `VAConstants.h` and the `StartupModule` check. Geometry is `VAFloat` in `vaudio.h`, so Unreal positions pass straight through (`FVectorToVAVector`, `VAVectorToFVector`), never cast them with `(float)`. Acoustic values (gains, EAX, materials) are `float`.
-
-The Godot plugins are the reference implementation. `vaudio-godot-native-3d` is the closest match (C++ wrapping the same C SDK), and this plugin's classes, properties and behaviour are ported from it. Keep the two in sync unless the difference is listed under "Intentional differences" below.
 
 # Modules and layout
 

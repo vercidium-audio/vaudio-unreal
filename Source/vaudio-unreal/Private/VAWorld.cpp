@@ -200,6 +200,9 @@ void AVAWorld::SetBoundsUpdateDistance(float distance)
 	ReclampBoundsSize();
 }
 
+// Logs an error naming the property when the SDK rejects its value, instead of silently keeping the previous one
+#define VA_SET_WORLD_SETTING(Setter, SdkValue, Name, Value) { VAResult result = Setter(World, SdkValue); if (result != VA_SUCCESS && result != VA_UNCHANGED) VA_ERROR_NAMED_RESULT(result, TEXT("Failed to set %s to %s, so the previous value is kept."), TEXT(Name), *LexToString(Value)); }
+
 void AVAWorld::UpdateVAWorld()
 {
 	vaWorldSetName(World, TCHAR_TO_UTF8(*(WorldName.IsEmpty() ? VAActorName(this) : WorldName)));
@@ -216,9 +219,9 @@ void AVAWorld::UpdateVAWorld()
 	FollowListener(true);
 
 	// World config
-	vaWorldSetInverseSpeedOfSound(World, 1.0f / FMath::Max(0.0001f, SpeedOfSound));
-	vaWorldSetMetersPerUnit(World, FMath::Max(0.0001f, MetersPerUnit));
-	vaWorldSetEpsilon(World, Epsilon);
+	VA_SET_WORLD_SETTING(vaWorldSetInverseSpeedOfSound, 1.0f / FMath::Max(0.0001f, SpeedOfSound), "SpeedOfSound", SpeedOfSound);
+	VA_SET_WORLD_SETTING(vaWorldSetMetersPerUnit, FMath::Max(0.0001f, MetersPerUnit), "MetersPerUnit", MetersPerUnit);
+	VA_SET_WORLD_SETTING(vaWorldSetEpsilon, Epsilon, "Epsilon", Epsilon);
 	vaWorldSetEmittersOutsideTheWorldAreMuffled(World, bEmittersOutsideTheWorldAreMuffled);
 	vaWorldSetOcclusionRaysLoseEnergyFromWorldBounds(World, bOcclusionRaysLoseEnergyFromWorldBounds);
 
@@ -229,20 +232,22 @@ void AVAWorld::UpdateVAWorld()
 	vaWorldSetPendingShutdown(World, bPendingShutdown);
 
 	// Air absorption
-	vaWorldSetReferenceFrequencyLF(World, ReferenceFrequencyLF);
-	vaWorldSetReferenceFrequencyHF(World, ReferenceFrequencyHF);
+	VA_SET_WORLD_SETTING(vaWorldSetReferenceFrequencyLF, ReferenceFrequencyLF, "ReferenceFrequencyLF", ReferenceFrequencyLF);
+	VA_SET_WORLD_SETTING(vaWorldSetReferenceFrequencyHF, ReferenceFrequencyHF, "ReferenceFrequencyHF", ReferenceFrequencyHF);
 
 	if (bAirAbsorptionEnabled)
 	{
-		vaWorldSetAirAbsorptionHumidity(World, Humidity);
-		vaWorldSetAirAbsorptionTemperature(World, Temperature);
-		vaWorldSetAirAbsorptionPressure(World, Pressure);
+		VA_SET_WORLD_SETTING(vaWorldSetAirAbsorptionHumidity, Humidity, "Humidity", Humidity);
+		VA_SET_WORLD_SETTING(vaWorldSetAirAbsorptionTemperature, Temperature, "Temperature", Temperature);
+		VA_SET_WORLD_SETTING(vaWorldSetAirAbsorptionPressure, Pressure, "Pressure", Pressure);
 	}
 	else
 	{
 		vaWorldSetAirAbsorption(World, nullptr);
 	}
 }
+
+#undef VA_SET_WORLD_SETTING
 
 #if WITH_EDITOR
 bool UVAWorldBoundsComponent::CanEditChange(const FProperty* InProperty) const

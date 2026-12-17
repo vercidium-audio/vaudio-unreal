@@ -133,17 +133,17 @@ public:
 
 	// --- Physics ---
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0001", Delta = "0.001"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0001", ClampMax = "1000.0", Delta = "0.001"))
 	float MetersPerUnit = 0.01f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0001", Delta = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "1.0", ClampMax = "100000.0", Delta = "1.0"))
 	float SpeedOfSound = 343.0f;
 
 #if 0 // VA_UE4
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.000000001"))
 	float Epsilon = 0.01f;
 #else // VA_UE4
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.000000001"))
 	double Epsilon = 0.01;
 #endif // VA_UE4
 
@@ -155,11 +155,11 @@ public:
 	float Humidity = 0.1f;
 
 	// Air temperature in degrees Celsius.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin="-273.151", Delta = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "-273.14", ClampMax = "1000.0", Delta = "1.0"))
 	float Temperature = 26.0f;
 
 	// Atmospheric pressure in Pascals.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0", Delta = "10.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", ClampMax = "10000000.0", Delta = "10.0"))
 	float Pressure = 101325.0f;
 
 	// Whether air absorption is enabled.
@@ -167,11 +167,11 @@ public:
 	bool bAirAbsorptionEnabled = true;
 
 	// Low-frequency reference (Hz) for air absorption, reverb, and material scattering. The reverb's low shelf sits here.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", Delta = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", ClampMax = "100000.0", Delta = "1.0"))
 	float ReferenceFrequencyLF = 300.0f;
 
 	// High-frequency reference (Hz) for air absorption, reverb, and material scattering. Each source's muffling low pass and the reverb's low pass are tuned so this frequency comes through at the raytraced gainHF.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", Delta = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|AirAbsorption", meta = (ClampMin = "0.0001", ClampMax = "100000.0", Delta = "1.0"))
 	float ReferenceFrequencyHF = 4000.0f;
 
 	// --- Reverb ---
