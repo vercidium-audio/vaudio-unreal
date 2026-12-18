@@ -438,6 +438,23 @@ AVASource* AVAWorld::SpawnSoundAtLocation(const UObject* WorldContextObject, USo
 	return VASpawnOneShot(TEXT("SpawnSoundAtLocation"), world, Sound, Location, Settings, Settings.bRaytraceOnce);
 }
 
+static FVector VAAttachedLocation(const USceneComponent* component, FName attachPointName, const FVector& location, EAttachLocation::Type locationType)
+{
+	const FTransform socket = component->GetSocketTransform(attachPointName);
+
+	switch (locationType)
+	{
+		case EAttachLocation::KeepWorldPosition:
+			return location;
+
+		case EAttachLocation::KeepRelativeOffset:
+			return socket.TransformPosition(location);
+
+		default:
+			return socket.GetLocation();
+	}
+}
+
 AVASource* AVAWorld::SpawnSoundAttached(USoundBase* Sound, USceneComponent* AttachComponent, FName AttachPointName, FVector Location, EAttachLocation::Type LocationType, bool bStopWhenAttachedToDestroyed, const FVAOneShotSettings& Settings)
 {
 	UWorld* world = AttachComponent ? AttachComponent->GetWorld() : nullptr;
@@ -448,23 +465,7 @@ AVASource* AVAWorld::SpawnSoundAttached(USoundBase* Sound, USceneComponent* Atta
 		return nullptr;
 	}
 
-	const FTransform socket = AttachComponent->GetSocketTransform(AttachPointName);
-	FVector worldLocation;
-
-	switch (LocationType)
-	{
-		case EAttachLocation::KeepWorldPosition:
-			worldLocation = Location;
-			break;
-
-		case EAttachLocation::KeepRelativeOffset:
-			worldLocation = socket.TransformPosition(Location);
-			break;
-
-		default:
-			worldLocation = socket.GetLocation();
-			break;
-	}
+	const FVector worldLocation = VAAttachedLocation(AttachComponent, AttachPointName, Location, LocationType);
 
 	// An attached sound moves, so it keeps raytracing
 	AVASource* source = VASpawnOneShot(TEXT("SpawnSoundAttached"), world, Sound, worldLocation, Settings, false);
@@ -478,6 +479,22 @@ AVASource* AVAWorld::SpawnSoundAttached(USoundBase* Sound, USceneComponent* Atta
 		source->DestroyWithComponent(AttachComponent);
 
 	return source;
+}
+
+void AVAWorld::PlaySoundAttached(USoundBase* Sound, USceneComponent* AttachComponent, FName AttachPointName, FVector Location, EAttachLocation::Type LocationType, bool bStopWhenAttachedToDestroyed, const FVAOneShotSettings& Settings)
+{
+	AVAWorld* audioWorld = Find(AttachComponent);
+
+	if (!Sound || !audioWorld)
+	{
+		VA_WARN(TEXT("PlaySoundAttached needs a sound, a component to attach it to, and a VAWorld that has begun play in the component's level"));
+		return;
+	}
+
+	if (VARejectLooping(TEXT("PlaySoundAttached"), Sound, TEXT("SpawnSoundAttached")))
+		return;
+
+	audioWorld->StartAttachedOneShot(Sound, VAAttachedLocation(AttachComponent, AttachPointName, Location, LocationType), Settings, AttachComponent, AttachPointName, bStopWhenAttachedToDestroyed);
 }
 
 void AVAWorld::PlaySoundRelative(const UObject* WorldContextObject, USoundBase* Sound, float VolumeMultiplier, float PitchMultiplier)
@@ -556,7 +573,7 @@ static bool VAIsAudible(FAudioDevice* audioDevice, UWorld* world, USoundBase* so
 	return audioDevice->SoundIsAudible(sound, world, location, attenuationSettings, maxDistance, focusFactor);
 }
 
-UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent)
+UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent, FName attachPointName)
 {
 	UWorld* world = GetWorld();
 	FAudioDevice* audioDevice = world->GetAudioDeviceRaw();
@@ -601,7 +618,7 @@ UAudioComponent* AVAWorld::AcquireOneShotComponent(USoundBase* sound, USoundAtte
 	// Keeps playing where it was if the emitter is destroyed. Snapping takes the parent's rotation, then the location moves it off the parent, e.g. a leech's LocalOffset or WorldPosition
 	if (attachParent)
 	{
-		component->AttachToComponent(attachParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		component->AttachToComponent(attachParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, attachPointName);
 
 		if (location)
 			component->SetWorldLocation(*location);
@@ -665,13 +682,13 @@ void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const F
 	WaitToPlayOneShot(oneShot, component);
 }
 
-void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings)
+FVAOneShot* AVAWorld::AddHandleOneShot(const TCHAR* function, USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings, bool raytraceOnce)
 {
 	// Raytraced with AVASource's defaults, so its bClampPosition too
-	if (!VACanStartOneShot(this, TEXT("PlaySoundAtLocation"), sound, location, GetDefault<AVASource>()->bClampPosition, false))
-		return;
+	if (!VACanStartOneShot(this, function, sound, location, GetDefault<AVASource>()->bClampPosition, false))
+		return nullptr;
 
-	const FString name = FString::Printf(TEXT("PlaySoundAtLocation '%s'"), *sound->GetName());
+	const FString name = FString::Printf(TEXT("%s '%s'"), function, *sound->GetName());
 
 	VAEmitter* handle = VACreateEmitterHandle();
 	vaEmitterSetName(handle, TCHAR_TO_UTF8(*name));
@@ -685,13 +702,10 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 	if (!AddEmitterToWorld(handle, name))
 	{
 		VADestroyEmitterHandle(handle);
-		return;
+		return nullptr;
 	}
 
 	CurrentListener->AddListenerTarget(handle, name);
-
-	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
-	UAudioComponent* component = AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange);
 
 	FVAOneShot& oneShot = AddOneShot(settings.VolumeMultiplier, settings.PitchMultiplier);
 	oneShot.Handle = handle;
@@ -699,9 +713,34 @@ void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, 
 	oneShot.Name = name;
 	oneShot.bAffectsGroupedReverb = settings.bAffectsGroupedReverb;
 	oneShot.bUseListenerReverb = settings.bUseListenerReverb;
-	oneShot.bRaytraceOnce = settings.bRaytraceOnce;
+	oneShot.bRaytraceOnce = raytraceOnce;
+	return &oneShot;
+}
 
-	WaitToPlayOneShot(oneShot, component);
+void AVAWorld::StartLocationOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings)
+{
+	FVAOneShot* oneShot = AddHandleOneShot(TEXT("PlaySoundAtLocation"), sound, location, settings, settings.bRaytraceOnce);
+
+	// Raytracing doesn't need the sound, so with no audio device (e.g. -nosound) it's raytraced but not heard
+	if (oneShot)
+		WaitToPlayOneShot(*oneShot, AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange));
+}
+
+void AVAWorld::StartAttachedOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings, USceneComponent* attachParent, FName attachPointName, bool stopWhenAttachedToDestroyed)
+{
+	// An attached sound moves, so it keeps raytracing
+	FVAOneShot* oneShot = AddHandleOneShot(TEXT("PlaySoundAttached"), sound, location, settings, false);
+
+	if (!oneShot)
+		return;
+
+	oneShot->bAttached = true;
+	oneShot->bStopWhenAttachedToDestroyed = stopWhenAttachedToDestroyed;
+	oneShot->AttachParent = attachParent;
+	oneShot->AttachPointName = attachPointName;
+	oneShot->AttachOffset = attachParent->GetSocketTransform(attachPointName).InverseTransformPosition(location);
+
+	WaitToPlayOneShot(*oneShot, AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange, attachParent, attachPointName));
 }
 
 FVAOneShot& AVAWorld::AddOneShot(float volumeMultiplier, float pitchMultiplier)
@@ -787,6 +826,36 @@ void AVAWorld::PlayPendingOneShot(FVAOneShot& oneShot)
 	}
 }
 
+static void VADetachOneShotComponent(UAudioComponent* component)
+{
+	if (IsValid(component))
+		component->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+}
+
+bool AVAWorld::FollowAttachParent(FVAOneShot& oneShot)
+{
+	const USceneComponent* parent = oneShot.AttachParent.Get();
+
+	if (AVASource::IsComponentAlive(parent))
+	{
+		oneShot.Location = parent->GetSocketTransform(oneShot.AttachPointName).TransformPosition(oneShot.AttachOffset);
+		vaEmitterSetPositionUnreal(oneShot.Handle, oneShot.Location);
+		return true;
+	}
+
+	if (oneShot.bStopWhenAttachedToDestroyed)
+		return false;
+
+	// Unreal attaches a destroyed component's children to the component it was attached to, so they're detached to stay where the sound is raytraced from
+	oneShot.bAttached = false;
+	VADetachOneShotComponent(oneShot.PendingComponent);
+
+	for (UAudioComponent* component : oneShot.Playback.GetComponents())
+		VADetachOneShotComponent(component);
+
+	return true;
+}
+
 void AVAWorld::RemoveOneShot(int32 index)
 {
 	FVAOneShot& oneShot = OneShots[index];
@@ -810,8 +879,8 @@ void AVAWorld::UpdateOneShots()
 	{
 		FVAOneShot& oneShot = OneShots[i];
 
-		// It left the bounds or they moved away from it, so it's cut off, or never plays if it's pending
-		if (IsOneShotSilencedByBounds(oneShot))
+		// Its parent was destroyed, or it left the bounds or they moved away from it, so it's cut off, or never plays if it's pending
+		if ((oneShot.bAttached && !FollowAttachParent(oneShot)) || IsOneShotSilencedByBounds(oneShot))
 		{
 			RemoveOneShot(i);
 			continue;

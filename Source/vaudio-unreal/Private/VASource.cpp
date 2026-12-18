@@ -55,16 +55,10 @@ void AVASource::DeinitializeTypeSpecific()
 void AVASource::Tick(float DeltaTime)
 {
 	// Checked before the emitter's own tick, which returns early until this source has joined a VAWorld
-	if (bDestroyWithComponent)
+	if (bDestroyWithComponent && !IsComponentAlive(DestroyWithComponentTarget.Get()))
 	{
-		USceneComponent* component = DestroyWithComponentTarget.Get();
-		AActor* owner = component ? component->GetOwner() : nullptr;
-
-		if (!IsValid(component) || component->IsBeingDestroyed() || (owner && owner->IsActorBeingDestroyed()))
-		{
-			Destroy();
-			return;
-		}
+		Destroy();
+		return;
 	}
 
 	Super::Tick(DeltaTime);
@@ -105,6 +99,12 @@ void AVASource::DestroyWithComponent(USceneComponent* component)
 {
 	bDestroyWithComponent = true;
 	DestroyWithComponentTarget = component;
+}
+
+bool AVASource::IsComponentAlive(const USceneComponent* component)
+{
+	const AActor* owner = component ? component->GetOwner() : nullptr;
+	return IsValid(component) && !component->IsBeingDestroyed() && !(owner && owner->IsActorBeingDestroyed());
 }
 
 void AVASource::Stop()

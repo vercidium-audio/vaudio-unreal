@@ -10,6 +10,7 @@
 struct VAEmitter;
 class AVAEmitter;
 class UAudioComponent;
+class USceneComponent;
 class USoundAttenuation;
 
 // Where AVAWorld::PlaySoundLeech plays its sound. It's attached to the emitter in every mode, so it follows the emitter as it moves, and its muffling and reverb always come from the emitter's position
@@ -26,7 +27,7 @@ enum class EVALeechLocation : uint8
 	WorldPosition,
 };
 
-// Settings for a sound played by AVAWorld::PlaySoundAtLocation, SpawnSoundAtLocation or SpawnSoundAttached. Each field sets the AVASource (or, for PlaySoundAtLocation, SDK emitter) property of the same name
+// Settings for a sound played by AVAWorld::PlaySoundAtLocation, PlaySoundAttached, SpawnSoundAtLocation or SpawnSoundAttached. Each field sets the AVASource (or, for the Play* functions, SDK emitter) property of the same name
 USTRUCT(BlueprintType)
 struct VAUDIOUNREAL_API FVAOneShotSettings
 {
@@ -44,11 +45,11 @@ struct VAUDIOUNREAL_API FVAOneShotSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
 	USoundAttenuation* AttenuationSettings = nullptr;
 
-	// Raytraces the sound once, then reuses its reverb, ambience and muffling for the rest of its lifetime and its reverb tail, so its muffling doesn't follow the listener. Only used by PlaySoundAtLocation and SpawnSoundAtLocation, as an attached sound moves and keeps raytracing
+	// Raytraces the sound once, then reuses its reverb, ambience and muffling for the rest of its lifetime and its reverb tail, so its muffling doesn't follow the listener. Only used by PlaySoundAtLocation and SpawnSoundAtLocation, as PlaySoundAttached and SpawnSoundAttached sounds move, so they keep raytracing
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
 	bool bRaytraceOnce = true;
 
-	// Like UGameplayStatics, a short sound (au.SoundDistanceOptimizationLength) that starts out of range of every listener isn't played. Turn it off to play it anyway, e.g. so its reverb is heard from further away than its dry sound, which needs the Play When Silent virtualization mode. Only used by PlaySoundAtLocation, as a spawned VASource always plays
+	// Like UGameplayStatics, a short sound (au.SoundDistanceOptimizationLength) that starts out of range of every listener isn't played. Turn it off to play it anyway, e.g. so its reverb is heard from further away than its dry sound, which needs the Play When Silent virtualization mode. Only used by PlaySoundAtLocation and PlaySoundAttached, as a spawned VASource always plays
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
 	bool bCullWhenOutOfRange = true;
 
@@ -113,7 +114,7 @@ struct VAUDIOUNREAL_API FVAOneShotSettings
 	int32 Type = 0;
 };
 
-// A sound started by AVAWorld::PlaySoundAtLocation, PlaySoundRelative or PlaySoundLeech, which the world updates every tick instead of spawning an actor for it
+// A sound started by AVAWorld::PlaySoundAtLocation, PlaySoundAttached, PlaySoundRelative or PlaySoundLeech, which the world updates every tick instead of spawning an actor for it
 USTRUCT()
 struct FVAOneShot
 {
@@ -126,14 +127,23 @@ struct FVAOneShot
 	UPROPERTY(Transient)
 	UAudioComponent* PendingComponent = nullptr;
 
-	// The leeched emitter, or null for a relative or location sound
+	// The leeched emitter, or null for every other kind
 	TWeakObjectPtr<AVAEmitter> Emitter;
 
-	// A location sound's own SDK emitter, owned by the world and released to its orphans when the sound ends
+	// A location or attached sound's own SDK emitter, owned by the world and released to its orphans when the sound ends
 	VAEmitter* Handle = nullptr;
 
-	// A location sound's position, checked against the bounds every tick
+	// A location or attached sound's position, checked against the bounds every tick
 	FVector Location = FVector::ZeroVector;
+
+	// Follows AttachParent. Cleared if the parent is destroyed and the sound plays on, as it's then a location sound
+	bool bAttached = false;
+	bool bStopWhenAttachedToDestroyed = false;
+	TWeakObjectPtr<USceneComponent> AttachParent;
+	FName AttachPointName;
+
+	// An attached sound's position in its socket's space
+	FVector AttachOffset = FVector::ZeroVector;
 
 	// Names the handle in errors and the debug window
 	FString Name;
@@ -143,7 +153,7 @@ struct FVAOneShot
 	// Waiting for the results before playing
 	bool bPending = false;
 
-	// A location sound's settings that are read every tick
+	// A location or attached sound's settings that are read every tick
 	bool bAffectsGroupedReverb = false;
 	bool bUseListenerReverb = false;
 	bool bRaytraceOnce = true;

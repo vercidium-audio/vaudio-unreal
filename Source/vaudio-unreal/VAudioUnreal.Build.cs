@@ -22,7 +22,7 @@ public class VaudioUnreal : ModuleRules
 
         if (Target.bBuildEditor)
         {
-            PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "MaterialEditor" });
+            PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "MaterialEditor", "DerivedDataCache" });
         }
 
         // The SDK is vendored inside the plugin, and its shared library is staged into Binaries/ThirdParty/vaudio/<platform>, where FVaudioUnrealModule::StartupModule loads it from

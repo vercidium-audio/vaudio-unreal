@@ -48,6 +48,9 @@ public:
 	// Destroys this actor once the component is destroyed, or its actor is. Unreal detaches attached actors rather than destroying them, so AVAWorld::SpawnSoundAttached uses this for bStopWhenAttachedToDestroyed
 	void DestroyWithComponent(USceneComponent* component);
 
+	// False once the component or its actor is destroyed or being destroyed
+	static bool IsComponentAlive(const USceneComponent* component);
+
 	// Set by AVAWorld's Spawn* functions. Such a source is destroyed without playing if the last listener leaves while it waits, where a user's source waits for one
 	void MarkSpawnedAsOneShot() { bSpawnedAsOneShot = true; }
 

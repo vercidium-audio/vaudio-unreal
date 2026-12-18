@@ -3,6 +3,7 @@
 #include "VaudioUnrealModule.h"
 #include "VAEngineCompat.h"
 #include "VALog.h"
+#include "VAMeshBVHCache.h"
 #include "VAMeshMaterialUserData.h"
 
 #include "Engine/Engine.h"
@@ -32,6 +33,7 @@ void FVaudioUnrealModule::StartupModule()
 	PostEngineInitHandle = VAOnPostEngineInit().AddRaw(this, &FVaudioUnrealModule::OnPostEngineInit);
 
 #if WITH_EDITOR
+	FVAMeshBVHCache::Startup();
 	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&UVAMeshMaterialUserData::OnObjectPropertyChanged);
 	ObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddStatic(&UVAMeshMaterialUserData::OnObjectTransacted);
 	EditedMeshTickerHandle = VATicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&UVAMeshMaterialUserData::TickEditedMeshes));
@@ -147,6 +149,7 @@ void FVaudioUnrealModule::ShutdownModule()
 	VAOnPostEngineInit().Remove(PostEngineInitHandle);
 
 #if WITH_EDITOR
+	FVAMeshBVHCache::Shutdown();
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
 	FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
 	VATicker::GetCoreTicker().RemoveTicker(EditedMeshTickerHandle);

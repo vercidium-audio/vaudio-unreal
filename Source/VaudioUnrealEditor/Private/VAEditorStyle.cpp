@@ -8,6 +8,7 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "VAEmitter.h"
+#include "VALandscapeSettingsComponent.h"
 #include "VASourceAmbient.h"
 #include "VASourceLeech.h"
 #include "VASourceRelative.h"
@@ -41,6 +42,7 @@ void VAEditorStyle::Register()
 		AVASourceLeech::StaticClass(),
 		AVASourceRelative::StaticClass(),
 		AVASourceAmbient::StaticClass(),
+		UVALandscapeSettingsComponent::StaticClass(),
 	};
 
 	for (const UClass* type : classes)

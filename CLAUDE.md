@@ -33,6 +33,7 @@ Reflected names are exactly the Godot node names. There is no backward compatibi
 | `AVASourceLeech` | `VASourceLeech` | A spatialised sound that reuses another emitter's muffling and reverb |
 | `AVASourceAmbient` | `VASourceAmbient` | A 2D sound filtered by the listener's ambient filter |
 | `UVAVisualisation` | `VAVisualisation` | Scene component on an emitter that draws where its rays land |
+| `UVALandscapeSettingsComponent` ("VALandscapeSettings") | none | Component on a landscape that overrides the VAWorld's `LandscapeLOD` for it and its streaming proxies |
 | `UVAMeshMaterialUserData` ("VAMeshMaterial") | none (Godot tags nodes with `vercidium_audio_material` metadata) | Asset User Data on a `UStaticMesh` (one on a component is ignored and warns, `WarnIfOnComponent`): a default material, per-slot materials, permeation material, `PropagateMode` and `MeshLOD` for every placement of the mesh, or an `AudioMesh` raytraced in its place |
 | `FVAMaterialChoice` (`VAMaterialTypes.h`) | none | A built-in `EVAMaterial` or a material asset, used by VAMeshMaterial and the VAWorld's material maps |
 | `UVADefaultMaterial`, `UVACustomMaterial` | `VADefaultMaterial`, `VACustomMaterial` | DataAssets listed in `AVAWorld::Materials` |
@@ -100,7 +101,7 @@ Per-triangle materials: `GetRenderTriangles` reads the LOD's index buffer sectio
 - A zero-thickness simple collision box (e.g. `/Engine/BasicShapes/Plane`) becomes an SDK plane, as a thin prism leaks bouncing rays. Planes always use flat transmission
 - The SDK's mesh triangle test is one-sided. Render triangles already have the right winding, but convex hull winding varies, so each hull triangle is faced away from the hull's centre
 - Unreal has no global attach event, so late-attached children, runtime ISM instances and swapped meshes are only picked up by `AVAWorld::SyncPrimitive`
-- Landscapes add one SDK heightmap per `ULandscapeHeightfieldCollisionComponent`, read from its collision heightfield, with `AVAWorld::LandscapeLOD`. Heightmaps always use flat transmission
+- Landscapes add one SDK heightmap per `ULandscapeHeightfieldCollisionComponent`, read from its collision heightfield. Its LOD comes from `ResolveLandscapeLOD`: the `UVALandscapeSettingsComponent` on the proxy, then on its `GetLandscapeActor()` (for World Partition streaming proxies), else `AVAWorld::LandscapeLOD`. The component calls `RefreshLandscape` from its setters and `OnRegister`/`OnUnregister` (Details panel edits re-register it), only while the landscape has begun play. Heightmaps always use flat transmission
 - Skeletal meshes, spline meshes and BSP brushes aren't supported
 
 ## Audio seams

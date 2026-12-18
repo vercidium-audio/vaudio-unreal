@@ -32,6 +32,7 @@ class UStaticMeshComponent;
 class UStaticMesh;
 class UPrimitiveComponent;
 class ULandscapeHeightfieldCollisionComponent;
+class ALandscapeProxy;
 class UMaterialInterface;
 class UPhysicalMaterial;
 class UBodySetup;
@@ -234,7 +235,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World")
 	bool bReverbOnly = false;
 
-	// How many audio components are recycled for PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech.
+	// How many audio components are recycled for PlaySoundAtLocation, PlaySoundAttached, PlaySoundRelative and PlaySoundLeech.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0"))
 	int32 MaxPooledAudioComponents = 64;
 
@@ -310,6 +311,9 @@ public:
 	// Always false if nothing is baked. Only looks at loaded actors, so it's checked when the level is saved or cooked without loading World Partition cells.
 	bool IsBakedGeometryStale(FString* OutReason = nullptr) const;
 
+	// Start fetching the saved BVH data of every mesh in the loaded levels in the background, so they're in memory before Play is pressed
+	void PrefetchMeshBVHs() const;
+
 	// Move and resize the bounds to fit every static mesh, shape and landscape in the loaded, visible levels.
 	// Skips components with collision disabled and unloaded World Partition cells.
 	// Then insets X and Y by 1m (if possible), so rays can't travel around the level, and grows Z by 1m above and below, so the bounds cover a landscape.
@@ -327,6 +331,11 @@ public:
 	// Populated by BakeGeometry and saved with the level, and used when a cooked build has dropped the mesh's CPU render data
 	UPROPERTY(VisibleAnywhere, Category = "Vercidium Audio", AdvancedDisplay)
 	TArray<FVABakedMesh> BakedMeshes;
+
+	// BVH data of every render mesh, convex hull and spline mesh, so packaged games don't build them when a mesh loads. Populated by BakeGeometry and saved with the level.
+	// The key is the mesh's path and what its triangles depend on, which is the same in the editor and a packaged game
+	UPROPERTY()
+	TMap<FString, FVABakedMeshBVH> BakedMeshBVHs;
 
 	const FVABakedMesh* FindBakedMesh(const UStaticMesh* mesh, int32 lod) const;
 
@@ -370,7 +379,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void SyncPrimitive(AActor* actor);
 
-	// How much every landscape's collision is simplified before it's raytraced. LOD N splits each side of a component into 1/2^N as many equal cells (rounded up), so 1 halves the resolution and 2 quarters it, with heights taken from the collision's surface. Neighbouring components still meet without gaps. Higher LODs use less memory. The default of 3 turns 1 m quads into roughly 8 m ones
+	// How much every landscape's collision is simplified before it's raytraced. Add a VALandscapeSettings component to a landscape to override it for that landscape. LOD N splits each side of a component into 1/2^N as many equal cells (rounded up), so 1 halves the resolution and 2 quarters it, with heights taken from the collision's surface. Neighbouring components still meet without gaps. Higher LODs use less memory. The default of 3 turns 1 m quads into roughly 8 m ones
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Geometry", meta = (ClampMin = "0", ClampMax = "7"))
 	int32 LandscapeLOD = 3;
 
@@ -395,12 +404,18 @@ public:
 	// Re-adds only the mesh components using this mesh. Invoke after changing the mesh's materials
 	void RefreshMeshDefaults(const UStaticMesh* mesh);
 
+	// Re-adds only this landscape and its streaming proxies. Invoked when a VALandscapeSettings on it changes
+	void RefreshLandscape(const ALandscapeProxy* landscape);
+
 	// Get the number of distinct meshes in the raytracing simulation.
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio")
 	int32 GetSharedMeshCount() const { return SharedMeshes.Num(); }
 
 	// Get the number of triangles in every distinct mesh.
 	int32 GetSharedMeshTriangleCount() const;
+
+	// Whether the mesh with this key used saved BVH data, rather than building its BVH when it loaded. False if it isn't loaded
+	bool SharedMeshUsedSavedBVH(const FVAMeshKey& key) const;
 
 	// Get the render triangles from a mesh component, as well as the SDK material of each triangle.
 	// Returns false if the component's render triangles can't be read
@@ -440,6 +455,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (AutoCreateRefTerm = "Settings"))
 	static AVASource* SpawnSoundAttached(USoundBase* Sound, USceneComponent* AttachComponent, FName AttachPointName, FVector Location, EAttachLocation::Type LocationType, bool bStopWhenAttachedToDestroyed, const FVAOneShotSettings& Settings);
 
+	// Play a sound that follows a component or socket, without spawning an actor. Looping sounds are rejected with an error, as one-shots can't be stopped individually.
+	// It's raytraced separately, so it costs the same raytracing as SpawnSoundAttached. PlaySoundLeech is cheaper for many sounds on one emitter.
+	// Location is an offset from the socket with KeepRelativeOffset, a world position with KeepWorldPosition, and ignored with the snap options. The sound follows the component in every mode.
+	// It stops when the component is destroyed if bStopWhenAttachedToDestroyed is set, otherwise it finishes where it was.
+	// Does nothing if the sound or component is missing, there's no VAWorld, no VAListener has begun play, or it's silenced by the world bounds.
+	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (AutoCreateRefTerm = "Settings"))
+	static void PlaySoundAttached(USoundBase* Sound, USceneComponent* AttachComponent, FName AttachPointName, FVector Location, EAttachLocation::Type LocationType, bool bStopWhenAttachedToDestroyed, const FVAOneShotSettings& Settings);
+
 	// Play a listener-relative sound without spawning an actor. Looping sounds are rejected with an error, as one-shots can't be stopped individually.
 	// It's dropped without playing if the last listener leaves while it waits, no VAListener has begun play, or there's no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio", meta = (WorldContext = "WorldContextObject"))
@@ -453,7 +476,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType = EVALeechLocation::EmitterPosition, FVector Location = FVector::ZeroVector, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr, bool bCullWhenOutOfRange = true);
 
-	// Get the number of sounds started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech
+	// Get the number of sounds started by PlaySoundAtLocation, PlaySoundAttached, PlaySoundRelative and PlaySoundLeech
 	int32 GetOneShotCount() const { return OneShots.Num(); }
 
 	const TArray<FVAOneShot>& GetOneShots() const { return OneShots; }
@@ -461,7 +484,7 @@ public:
 	// Get the number of idle one-shot audio components waiting to be reused
 	int32 GetPooledAudioComponentCount() const { return AudioComponentPool.Num(); }
 
-	// Stop and drop every sound started by PlaySoundAtLocation, PlaySoundRelative and PlaySoundLeech
+	// Stop and drop every sound started by PlaySoundAtLocation, PlaySoundAttached, PlaySoundRelative and PlaySoundLeech
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
 	void StopOneShots();
 
@@ -620,15 +643,19 @@ private:
 	UPROPERTY(Transient)
 	TArray<UAudioComponent*> AudioComponentPool;
 
-	// A pooled or new component reset for the sound: 2D with no location, otherwise 3D at the location, attached to attachParent if set. Null with no audio device, or with cullWhenOutOfRange if a short sound starts out of range of every listener
-	UAudioComponent* AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent = nullptr);
+	// A pooled or new component reset for the sound: 2D with no location, otherwise 3D at the location, attached to attachParent (or its socket) if set. Null with no audio device, or with cullWhenOutOfRange if a short sound starts out of range of every listener
+	UAudioComponent* AcquireOneShotComponent(USoundBase* sound, USoundAttenuation* attenuation, const FVector* location, bool cullWhenOutOfRange, USceneComponent* attachParent = nullptr, FName attachPointName = NAME_None);
 
 	// Stops it, and keeps it for reuse unless the pool is full
 	void ReleaseOneShotComponent(UAudioComponent* component);
 
 	void StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, float pitchMultiplier);
 	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange);
+	// A new one-shot with its own SDK emitter at the location, targeted by the listener. function names it in warnings and the debug window. Null if it can't start
+	FVAOneShot* AddHandleOneShot(const TCHAR* function, USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings, bool raytraceOnce);
+
 	void StartLocationOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings);
+	void StartAttachedOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings, USceneComponent* attachParent, FName attachPointName, bool stopWhenAttachedToDestroyed);
 
 	// A new one-shot with the world's dry output state
 	FVAOneShot& AddOneShot(float volumeMultiplier, float pitchMultiplier);
@@ -640,6 +667,9 @@ private:
 	bool IsOneShotSilencedByBounds(const FVAOneShot& oneShot) const;
 	void ApplyOneShotResults(FVAOneShot& oneShot);
 	void PlayPendingOneShot(FVAOneShot& oneShot);
+
+	// Moves an attached one-shot's SDK emitter to its parent. False if the parent was destroyed and it should stop with it
+	bool FollowAttachParent(FVAOneShot& oneShot);
 
 	// Stops it, returns its components to the pool, and releases its handle to the orphans
 	void RemoveOneShot(int32 index);
@@ -706,6 +736,12 @@ private:
 	// The material of a shape's or a static mesh's simple collision, from its physical material: the component's BodyInstance override, else its body setup's. False if neither is matched
 	bool ResolveCollisionMaterial(const FBodyInstance& bodyInstance, const UBodySetup* bodySetup, int32& outMaterialID) const;
 
+	// The LOD of the landscape's VALandscapeSettings, or else this world's LandscapeLOD
+	int32 ResolveLandscapeLOD(const ALandscapeProxy* landscape) const;
+
+	// Removes these components' primitives and adds them again with their current settings
+	void RefreshComponents(const TArray<USceneComponent*>& affected);
+
 	// The actor and every actor attached below it
 	static void CollectActorTree(AActor* actor, TSet<AActor*>& tree);
 
@@ -714,6 +750,20 @@ private:
 	void AddLandscapePrimitive(ULandscapeHeightfieldCollisionComponent* landscapeComponent, const FVAPrimitiveSettings& settings);
 	// Fills one material per triangle, from the material of each triangle's slot in key.SlotMaterials. Left empty if every triangle uses the primitive's material. Returns false if there are no render triangles, warning if the mesh has no render data or bake
 	bool ReadRenderTriangles(UStaticMesh* staticMesh, const FVAMeshKey& key, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const;
+
+	// The triangles of the mesh with this key, as they're raytraced. bodySetup is the simple collision a convex hull is in, and isn't used for render triangles
+	bool ReadMeshTriangles(UStaticMesh* staticMesh, const FVAMeshKey& key, const UBodySetup* bodySetup, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const;
+
+#if WITH_EDITOR
+	// Called with a component, its audio mesh, the key of a mesh it adds, and the simple collision if that mesh is a convex hull, else null
+	using FVAMeshVisitor = TFunctionRef<void(UStaticMeshComponent*, UStaticMesh*, const FVAMeshKey&, const UBodySetup*)>;
+
+	// Visits every mesh the actor adds with AddStaticMeshPrimitives. Render triangles are visited even if every slot is ignored
+	void ForEachMeshOnActor(AActor* actor, FVAMeshVisitor visit) const;
+
+	// Visits every mesh in every loaded actor, including those in sublevels hidden in the editor. With loadAll, level instances that aren't loaded are loaded for the call and unloaded after, and so is every World Partition actor
+	void ForEachMeshInLevels(bool loadAll, FVAMeshVisitor visit) const;
+#endif
 
 	// The render triangles' key, or false if every slot is ignored
 	static bool MakeRenderMeshKey(UStaticMesh* staticMesh, const FVAPrimitiveSettings& settings, FVAMeshKey& outKey);

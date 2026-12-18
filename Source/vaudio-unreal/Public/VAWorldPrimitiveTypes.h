@@ -58,6 +58,9 @@ struct FVASharedMesh
 	VAMesh* Mesh = nullptr;
 	int32 ReferenceCount = 0;
 	int32 TriangleCount = 0;
+
+	// Whether its BVH came from saved data, rather than being built by the SDK
+	bool bUsedSavedBVH = false;
 };
 
 // What one component's primitives are added with, resolved per component by AVAWorld::ResolvePrimitiveSettings
@@ -75,6 +78,9 @@ struct FVAPrimitiveSettings
 	bool bUseFlatTransmission = false;
 	EVAPropagateMode PropagateMode{};
 	int32 MeshLOD = 0;
+
+	// Landscapes only, from AVAWorld::ResolveLandscapeLOD
+	int32 LandscapeLOD = 0;
 };
 
 struct FVAPrimitiveBinding
@@ -124,4 +130,21 @@ struct FVABakedMesh
 	// The material slot (StaticMaterials index) of each triangle, so a cooked build can resolve the VAMeshMaterial's slot materials. Empty means every triangle is in slot 0
 	UPROPERTY()
 	TArray<int32> TriangleSlots;
+};
+
+// One mesh's BVH data in AVAWorld::BakedMeshBVHs
+USTRUCT()
+struct FVABakedMeshBVH
+{
+	GENERATED_BODY()
+
+	// From vaMeshCreateBVHData
+	UPROPERTY()
+	TArray<uint8> Data;
+
+#if WITH_EDITORONLY_DATA
+	// The mesh's FVAMeshBVHCache key when it was baked, so an edited mesh can be noticed. Empty for a mesh built at runtime
+	UPROPERTY()
+	FString EditorKey;
+#endif
 };

@@ -2,6 +2,8 @@
 
 #include "VAWorld.h"
 #include "VAEngineCompat.h"
+#include "VALandscapeSettingsComponent.h"
+#include "VAMeshBVHCache.h"
 #include "VAMeshMaterialUserData.h"
 #include "VAConstants.h"
 #include "VALog.h"
@@ -23,8 +25,10 @@
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeDataAccess.h"
 #include "LandscapeProxy.h"
+#include "Landscape.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Engine/Engine.h"
+#include "Misc/SecureHash.h"
 
 #if UE_VERSION_OLDER_THAN(5, 0, 0) && !WITH_CHAOS
 #include "DynamicMeshBuilder.h"
@@ -72,6 +76,65 @@ static UBodySetup* GetSimpleCollision(const UStaticMeshComponent* meshComponent,
 		return nullptr;
 
 	return WithSimpleCollision(redirected ? audioMesh->GetBodySetup() : const_cast<UStaticMeshComponent*>(meshComponent)->GetBodySetup());
+}
+
+// One convex hull of a simple collision as a triangle list in mesh space, or false if it has no triangles
+static bool ReadConvexHull(const UBodySetup* bodySetup, int32 convexIndex, TArray<FVector>& vertices)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0) && !WITH_CHAOS
+	// 4.27's PhysX build has no hull indices, so the cooked PhysX hull is triangulated instead. It's already in body space (element transform applied, mirroring undone) and has render winding. A copy of the element doesn't keep the cooked hull, so this reads the body setup's own
+	const FKConvexElem& convexElem = bodySetup->AggGeom.ConvexElems[convexIndex];
+	TArray<FDynamicMeshVertex> hullVertices;
+	TArray<uint32> hullIndices;
+	convexElem.AddCachedSolidConvexGeom(hullVertices, hullIndices, FColor::White);
+
+	if (hullIndices.Num() == 0)
+		return false;
+
+	vertices.Reserve(hullIndices.Num());
+
+	for (uint32 index : hullIndices)
+		vertices.Add(hullVertices[index].Position);
+
+	return true;
+#else
+	FKConvexElem convexElem = bodySetup->AggGeom.ConvexElems[convexIndex];
+
+	if (convexElem.IndexData.Num() == 0)
+		convexElem.ComputeChaosConvexIndices();
+
+	if (convexElem.IndexData.Num() == 0)
+		return false;
+
+	FTransform elementTransform = convexElem.GetTransform();
+	vertices.Reserve(convexElem.IndexData.Num());
+
+	// Always inside the hull, as it's convex
+	FVector hullCentre = FVector::ZeroVector;
+
+	for (const FVector& vertex : convexElem.VertexData)
+		hullCentre += elementTransform.TransformPosition(vertex);
+
+	hullCentre /= convexElem.VertexData.Num();
+
+	// The SDK's triangle test is one-sided, otherwise rays pass into the hull from outside. IndexData is saved with the asset and its winding depends on what generated it, so each triangle is faced away from the centre
+	for (int32 i = 0; i + 2 < convexElem.IndexData.Num(); i += 3)
+	{
+		FVector a = elementTransform.TransformPosition(convexElem.VertexData[convexElem.IndexData[i]]);
+		FVector b = elementTransform.TransformPosition(convexElem.VertexData[convexElem.IndexData[i + 1]]);
+		FVector c = elementTransform.TransformPosition(convexElem.VertexData[convexElem.IndexData[i + 2]]);
+
+		// The SDK's front face normal for (a, b, c) is Cross(c - a, b - a)
+		if (FVector::DotProduct(FVector::CrossProduct(c - a, b - a), a - hullCentre) < 0.0)
+			Swap(b, c);
+
+		vertices.Add(a);
+		vertices.Add(b);
+		vertices.Add(c);
+	}
+
+	return true;
+#endif
 }
 
 // Bends mesh-space vertices along a spline mesh's spline into component space, like the engine bends its render mesh and collision
@@ -132,11 +195,81 @@ const FVABakedMesh* AVAWorld::FindBakedMesh(const UStaticMesh* mesh, int32 lod) 
 	return BakedMeshes.FindByPredicate([&](const FVABakedMesh& baked) { return baked.LOD == lod && baked.Mesh.ToSoftObjectPath() == path; });
 }
 
-#if WITH_EDITOR
-using FVABakeVisitor = TFunctionRef<void(AActor*, UStaticMeshComponent*, UStaticMesh*, int32)>;
+// The static mesh whose triangles the key identifies. A spline mesh's key is its component, returned in outSpline
+static const UStaticMesh* GetKeyMesh(const FVAMeshKey& key, const USplineMeshComponent*& outSpline)
+{
+	outSpline = Cast<USplineMeshComponent>(key.Mesh.Get());
+	return outSpline ? UVAMeshMaterialUserData::GetAudioMesh(outSpline->GetStaticMesh()) : Cast<UStaticMesh>(key.Mesh.Get());
+}
 
-// Calls visit for each of the actor's mesh components that add their render triangles, with the LOD they use. Every triangle is baked, whichever slots are ignored, so cooked builds can resolve the slots again
-static void ForEachBakeTargetOnActor(const AVAWorld* vaWorld, AActor* actor, FVABakeVisitor visit)
+// Which of a mesh's render triangles are used, and how they're bent along a spline. Part of both BVH keys
+static FString MakeBVHKeyDetails(const FVAMeshKey& key, const USplineMeshComponent* spline)
+{
+	FString result = key.ConvexIndex != INDEX_NONE ? FString::Printf(TEXT("_Hull%d"), key.ConvexIndex) : FString::Printf(TEXT("_LOD%d"), key.LOD);
+
+	// Ignored slots' triangles are left out
+	for (int32 slot = 0; slot < key.SlotMaterials.Num(); slot++)
+		if (key.SlotMaterials[slot] == INDEX_NONE)
+			result += FString::Printf(TEXT("_Ignored%d"), slot);
+
+	// Everything CalcSliceTransform uses. The bounds are its range when the boundaries aren't set, and are the component's own mesh's rather than its audio mesh's
+	if (spline)
+	{
+		FString params;
+		FSplineMeshParams::StaticStruct()->ExportText(params, &spline->SplineParams, nullptr, nullptr, PPF_None, nullptr);
+		result += FString::Printf(TEXT("_Spline%s_%s_%d_%d_%f_%f_%s"), *params, *spline->SplineUpDir.ToString(), (int32)spline->ForwardAxis, (int32)spline->bSmoothInterpRollScale, spline->SplineBoundaryMin, spline->SplineBoundaryMax, *spline->GetStaticMesh()->GetBounds().ToString());
+	}
+
+	return result;
+}
+
+// Identifies a mesh in AVAWorld::BakedMeshBVHs, the same way in the editor, Play In Editor, a level instance and a packaged game. Empty if the mesh is gone
+static FString MakePackagedBVHKey(const FVAMeshKey& key)
+{
+	const USplineMeshComponent* spline;
+	const UStaticMesh* mesh = GetKeyMesh(key, spline);
+
+	if (!mesh)
+		return FString();
+
+	const UPackage* package = mesh->GetOutermost();
+	FName packageName = package->GetFName();
+
+	// A mesh stored in a level is renamed with it, e.g. when the level is instanced
+	if (package->ContainsMap())
+	{
+		FName loadedName = VAGetLoadedPackageName(package);
+
+		if (!loadedName.IsNone())
+			packageName = loadedName;
+	}
+
+	return UWorld::RemovePIEPrefix(packageName.ToString()) + TEXT(".") + mesh->GetPathName(package) + MakeBVHKeyDetails(key, spline);
+}
+
+#if WITH_EDITOR
+static FString HashVertices(const TArray<FVector>& vertices)
+{
+	return FMD5::HashBytes(reinterpret_cast<const uint8*>(vertices.GetData()), vertices.Num() * sizeof(FVector));
+}
+
+// Identifies the triangles of a mesh in FVAMeshBVHCache, and changes whenever they do. Only a convex hull's vertices are read, as render meshes are already identified by the engine. Empty for a mesh built at runtime, which isn't cached
+static FString MakeEditorBVHKey(const FVAMeshKey& key, const TArray<FVector>& vertices)
+{
+	if (key.ConvexIndex != INDEX_NONE)
+		return TEXT("Hull_") + HashVertices(vertices);
+
+	const USplineMeshComponent* spline;
+	const UStaticMesh* mesh = GetKeyMesh(key, spline);
+	const FStaticMeshRenderData* renderData = mesh ? mesh->GetRenderData() : nullptr;
+
+	if (!renderData || renderData->DerivedDataKey.IsEmpty())
+		return FString();
+
+	return TEXT("Render_") + renderData->DerivedDataKey + MakeBVHKeyDetails(key, spline);
+}
+
+void AVAWorld::ForEachMeshOnActor(AActor* actor, FVAMeshVisitor visit) const
 {
 	TArray<UStaticMeshComponent*> meshComponents;
 	actor->GetComponents<UStaticMeshComponent>(meshComponents);
@@ -147,27 +280,40 @@ static void ForEachBakeTargetOnActor(const AVAWorld* vaWorld, AActor* actor, FVA
 		UStaticMesh* mesh = UVAMeshMaterialUserData::GetAudioMesh(meshComponent->GetStaticMesh());
 		FVAPrimitiveSettings settings;
 
-		if (!vaWorld->ResolvePrimitiveSettings(meshComponent, settings) || settings.PropagateMode == EVAPropagateMode::Colliders)
+		if (!ResolvePrimitiveSettings(meshComponent, settings))
 			continue;
+
+		// The same keys as AddStaticMeshPrimitives
+		const UObject* geometryOwner = Cast<USplineMeshComponent>(meshComponent) ? (const UObject*)meshComponent : mesh;
+		const UBodySetup* bodySetup = settings.PropagateMode != EVAPropagateMode::Visuals ? GetSimpleCollision(meshComponent, mesh) : nullptr;
 
 		// Meshes with simple collision use it instead of their triangles, unless only visuals are added
-		if (GetSimpleCollision(meshComponent, mesh) && settings.PropagateMode != EVAPropagateMode::Visuals)
-			continue;
-
-		visit(actor, meshComponent, mesh, settings.MeshLOD);
+		if (bodySetup)
+		{
+			for (int32 convexIndex = 0; convexIndex < bodySetup->AggGeom.ConvexElems.Num(); convexIndex++)
+				visit(meshComponent, mesh, FVAMeshKey{ geometryOwner, 0, convexIndex }, bodySetup);
+		}
+		else if (settings.PropagateMode != EVAPropagateMode::Colliders)
+		{
+			FVAMeshKey key;
+			MakeRenderMeshKey(mesh, settings, key);
+			key.Mesh = geometryOwner;
+			visit(meshComponent, mesh, key, nullptr);
+		}
 	}
 }
 
-// Calls visit for every mesh component BakeGeometry bakes, in every loaded actor, including those in sublevels hidden in the editor. With loadAll, level instances that aren't loaded are loaded for the call and unloaded after, and so is every World Partition actor
-static void ForEachBakeTarget(const AVAWorld* vaWorld, UWorld* world, bool loadAll, FVABakeVisitor visit)
+void AVAWorld::ForEachMeshInLevels(bool loadAll, FVAMeshVisitor visit) const
 {
+	UWorld* world = GetWorld();
+
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	ULevelInstanceSubsystem* levelInstances = world->GetSubsystem<ULevelInstanceSubsystem>();
 #endif
 
 	TFunction<void(AActor*)> visitActor = [&](AActor* actor)
 	{
-		ForEachBakeTargetOnActor(vaWorld, actor, visit);
+		ForEachMeshOnActor(actor, visit);
 
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 		// A loaded level instance's actors are already in the world's levels
@@ -207,7 +353,7 @@ static void ForEachBakeTarget(const AVAWorld* vaWorld, UWorld* world, bool loadA
 #if !UE_VERSION_OLDER_THAN(5, 0, 0)
 	UWorldPartition* worldPartition = world->GetWorldPartition();
 
-	// Loaded actors are visited again, which is harmless as entries are per mesh
+	// Loaded actors are visited again, which is harmless as entries are per key
 	if (loadAll && worldPartition)
 	{
 		FWorldPartitionHelpers::ForEachActorWithLoading(worldPartition, [&](const FWorldPartitionActorDescInstance* actorDesc)
@@ -233,37 +379,86 @@ void AVAWorld::BakeGeometry()
 
 	Modify();
 	BakedMeshes.Reset();
+	BakedMeshBVHs.Reset();
 
 	// Paths rather than pointers, as World Partition loading can collect garbage
 	TSet<TPair<FSoftObjectPath, int32>> visited;
 	int32 placements = 0;
 
-	ForEachBakeTarget(this, world, true, [&](AActor* actor, UStaticMeshComponent* meshComponent, UStaticMesh* mesh, int32 lod)
+	// The FVAMeshBVHCache key of each entry in BakedMeshBVHs
+	TMap<FString, FString> cacheKeys;
+
+	ForEachMeshInLevels(true, [&](UStaticMeshComponent* meshComponent, UStaticMesh* mesh, const FVAMeshKey& key, const UBodySetup* bodySetup)
 	{
-		placements++;
-
-		bool alreadyVisited;
-		visited.Add(MakeTuple(FSoftObjectPath(mesh), lod), &alreadyVisited);
-
-		if (alreadyVisited)
-			return;
-
-		FVABakedMesh baked;
-		baked.Mesh = mesh;
-		baked.LOD = lod;
-
-		if (!GetRenderTriangles(mesh, lod, baked.Vertices, baked.TriangleSlots))
+		// Every triangle is baked, whichever slots are ignored, so cooked builds can resolve the slots again
+		if (!bodySetup)
 		{
-			VA_WARN_NAMED(TEXT("Mesh '%s' (first used by '%s') has no render data in-editor, skipping"), *mesh->GetPathName(), *VAActorName(actor));
-			return;
+			placements++;
+
+			bool alreadyVisited;
+			visited.Add(MakeTuple(FSoftObjectPath(mesh), key.LOD), &alreadyVisited);
+
+			if (!alreadyVisited)
+			{
+				FVABakedMesh baked;
+				baked.Mesh = mesh;
+				baked.LOD = key.LOD;
+
+				if (GetRenderTriangles(mesh, key.LOD, baked.Vertices, baked.TriangleSlots))
+				{
+					VA_LOG_NAMED(TEXT("Baked '%s' LOD %d, %d triangles"), *mesh->GetPathName(), key.LOD, baked.Vertices.Num() / 3);
+					BakedMeshes.Add(MoveTemp(baked));
+				}
+				else
+				{
+					VA_WARN_NAMED(TEXT("Mesh '%s' (first used by '%s') has no render data in-editor, skipping"), *mesh->GetPathName(), *VAActorName(meshComponent->GetOwner()));
+				}
+			}
+
+			if (!FindBakedMesh(mesh, key.LOD))
+				return;
 		}
 
-		VA_LOG_NAMED(TEXT("Baked '%s' LOD %d, %d triangles"), *mesh->GetPathName(), lod, baked.Vertices.Num() / 3);
-		BakedMeshes.Add(MoveTemp(baked));
+		FString bvhKey = MakePackagedBVHKey(key);
+		TArray<FVector> vertices;
+		TArray<int32> triangleMaterials;
+
+		if (BakedMeshBVHs.Contains(bvhKey) || !ReadMeshTriangles(mesh, key, bodySetup, vertices, triangleMaterials))
+			return;
+
+		FString editorKey = MakeEditorBVHKey(key, vertices);
+		BakedMeshBVHs.Add(bvhKey).EditorKey = editorKey;
+
+		// A mesh built at runtime has no editor key, but its triangles are saved with the level, so it's baked like the rest
+		FString cacheKey = editorKey.IsEmpty() ? TEXT("Triangles_") + HashVertices(vertices) : editorKey;
+		cacheKeys.Add(bvhKey, cacheKey);
+
+		TArray<VAVector> vaVertices;
+		vaVertices.Reserve(vertices.Num());
+
+		for (const FVector& vertex : vertices)
+			vaVertices.Add(vaVectorCreate(vertex.X, vertex.Y, vertex.Z));
+
+		FVAMeshBVHCache::Request(cacheKey, MoveTemp(vaVertices));
 	});
 
+	// Only meshes that aren't in the cache are built
+	FVAMeshBVHCache::WaitForPending();
+
+	for (const TPair<FString, FString>& pair : cacheKeys)
+	{
+		if (FVAMeshBVHCache::FData data = FVAMeshBVHCache::Find(pair.Value))
+		{
+			BakedMeshBVHs[pair.Key].Data = *data;
+			continue;
+		}
+
+		VA_WARN_NAMED(TEXT("Failed to bake the BVH data of '%s', so it will be built when the mesh loads"), *pair.Key);
+		BakedMeshBVHs.Remove(pair.Key);
+	}
+
 	MarkPackageDirty();
-	VA_LOG_NAMED(TEXT("Baked %d mesh(es) used by %d mesh component(s). Save the level to persist."), BakedMeshes.Num(), placements);
+	VA_LOG_NAMED(TEXT("Baked %d mesh(es) used by %d mesh component(s), and the BVH data of %d mesh(es), convex hull(s) and spline mesh(es). Save the level to persist."), BakedMeshes.Num(), placements, BakedMeshBVHs.Num());
 }
 
 bool AVAWorld::IsBakedGeometryStale(FString* OutReason) const
@@ -271,21 +466,49 @@ bool AVAWorld::IsBakedGeometryStale(FString* OutReason) const
 	UWorld* world = GetWorld();
 
 	// Never baked, so there's nothing to go stale
-	if (!world || BakedMeshes.Num() == 0)
+	if (!world || (BakedMeshes.Num() == 0 && BakedMeshBVHs.Num() == 0))
 		return false;
 
 	TSet<TPair<FSoftObjectPath, int32>> used;
+	TSet<FString> usedBVHs;
 	FString reason;
 
-	ForEachBakeTarget(this, world, false, [&](AActor* actor, UStaticMeshComponent* meshComponent, UStaticMesh* mesh, int32 lod)
+	ForEachMeshInLevels(false, [&](UStaticMeshComponent* meshComponent, UStaticMesh* mesh, const FVAMeshKey& key, const UBodySetup* bodySetup)
 	{
-		used.Add(MakeTuple(FSoftObjectPath(mesh), lod));
-		TArray<FVAVector3f> vertices;
+		FString bvhKey = MakePackagedBVHKey(key);
+		bool alreadyVisited;
+		usedBVHs.Add(bvhKey, &alreadyVisited);
+
+		if (!bodySetup)
+			used.Add(MakeTuple(FSoftObjectPath(mesh), key.LOD));
+
+		if (!reason.IsEmpty() || alreadyVisited)
+			return;
+
+		const FVABakedMeshBVH* bvh = BakedMeshBVHs.Find(bvhKey);
+		bool isBaked = bodySetup || FindBakedMesh(mesh, key.LOD);
+
+		// The triangles of baked render meshes are compared below
+		if (isBaked && bvh && !bodySetup && !Cast<USplineMeshComponent>(meshComponent))
+			return;
+
+		TArray<FVAVector3f> renderVertices;
 		TArray<int32> triangleSlots;
+		TArray<FVector> vertices;
+		TArray<int32> triangleMaterials;
 
 		// A mesh with no render data can't be baked or compared, and is what the bake is for
-		if (reason.IsEmpty() && !FindBakedMesh(mesh, lod) && GetRenderTriangles(mesh, lod, vertices, triangleSlots))
-			reason = FString::Printf(TEXT("'%s' LOD %d (used by '%s'.'%s') isn't baked"), *mesh->GetPathName(), lod, *VAActorName(actor), *meshComponent->GetName());
+		if (!bodySetup && !GetRenderTriangles(mesh, key.LOD, renderVertices, triangleSlots))
+			return;
+
+		if (!isBaked)
+			reason = FString::Printf(TEXT("'%s' LOD %d (used by '%s'.'%s') isn't baked"), *mesh->GetPathName(), key.LOD, *VAActorName(meshComponent->GetOwner()), *meshComponent->GetName());
+		else if (!ReadMeshTriangles(mesh, key, bodySetup, vertices, triangleMaterials))
+			return;
+		else if (!bvh)
+			reason = FString::Printf(TEXT("'%s' (used by '%s'.'%s') has no baked BVH data, or its ignored slots or spline changed since it was baked"), *mesh->GetPathName(), *VAActorName(meshComponent->GetOwner()), *meshComponent->GetName());
+		else if (bvh->EditorKey != MakeEditorBVHKey(key, vertices))
+			reason = FString::Printf(TEXT("'%s' (used by '%s'.'%s') has changed since its BVH data was baked"), *mesh->GetPathName(), *VAActorName(meshComponent->GetOwner()), *meshComponent->GetName());
 	});
 
 	// Every entry whose mesh is loaded has to match its live triangles, whether a loaded actor uses it or not
@@ -310,6 +533,10 @@ bool AVAWorld::IsBakedGeometryStale(FString* OutReason) const
 
 		if (unused)
 			reason = FString::Printf(TEXT("'%s' LOD %d is baked but no mesh component adds its render triangles any more"), *unused->Mesh.ToString(), unused->LOD);
+
+		for (const TPair<FString, FVABakedMeshBVH>& pair : BakedMeshBVHs)
+			if (reason.IsEmpty() && !usedBVHs.Contains(pair.Key))
+				reason = FString::Printf(TEXT("BVH data is baked for '%s' but no mesh component uses it any more"), *pair.Key);
 	}
 
 	if (OutReason)
@@ -566,6 +793,7 @@ void AVAWorld::AddComponentPrimitives(UActorComponent* component)
 		if (landscape && ResolveBodyMaterial(landscape->DefaultPhysMaterial, settings.MaterialId))
 		{
 			settings.PropagateMode = EVAPropagateMode::All;
+			settings.LandscapeLOD = ResolveLandscapeLOD(landscape);
 			AddLandscapePrimitive(landscapeComponent, settings);
 		}
 
@@ -607,7 +835,7 @@ void AVAWorld::RefreshMeshDefaults(const UStaticMesh* mesh)
 	if (!World || !mesh)
 		return;
 
-	TArray<UStaticMeshComponent*> affected;
+	TArray<USceneComponent*> affected;
 
 	for (ULevel* level : GetWorld()->GetLevels())
 	{
@@ -630,6 +858,50 @@ void AVAWorld::RefreshMeshDefaults(const UStaticMesh* mesh)
 		}
 	}
 
+	// With the mesh's current VAMeshMaterial and material slots, or not at all if nothing matches any more
+	RefreshComponents(affected);
+}
+
+void AVAWorld::RefreshLandscape(const ALandscapeProxy* landscape)
+{
+	if (!World || !landscape)
+		return;
+
+	TArray<USceneComponent*> affected;
+
+	for (TActorIterator<ALandscapeProxy> it(GetWorld()); it; ++it)
+	{
+		ALandscapeProxy* proxy = *it;
+
+		// A proxy that hasn't begun play is still streaming in, and is added when its level is
+		if ((proxy != landscape && proxy->GetLandscapeActor() != landscape) || !proxy->HasActorBegunPlay() || !proxy->GetLevel()->bIsVisible)
+			continue;
+
+		for (UActorComponent* component : proxy->GetComponents())
+			if (ULandscapeHeightfieldCollisionComponent* collision = Cast<ULandscapeHeightfieldCollisionComponent>(component))
+				affected.Add(collision);
+	}
+
+	RefreshComponents(affected);
+}
+
+int32 AVAWorld::ResolveLandscapeLOD(const ALandscapeProxy* landscape) const
+{
+	// A World Partition streaming proxy uses its landscape's component, unless it has its own
+	for (const ALandscapeProxy* actor : { landscape, static_cast<const ALandscapeProxy*>(landscape->GetLandscapeActor()) })
+	{
+		const UVALandscapeSettingsComponent* settings = actor ? actor->FindComponentByClass<UVALandscapeSettingsComponent>() : nullptr;
+
+		// It's unregistered but still on the actor while it's being removed
+		if (settings && settings->IsRegistered() && settings->bOverrideLandscapeLOD)
+			return settings->LandscapeLOD;
+	}
+
+	return LandscapeLOD;
+}
+
+void AVAWorld::RefreshComponents(const TArray<USceneComponent*>& affected)
+{
 	if (affected.Num() == 0)
 		return;
 
@@ -639,14 +911,13 @@ void AVAWorld::RefreshMeshDefaults(const UStaticMesh* mesh)
 		return component && affected.Contains(component);
 	});
 
-	// Added again with the mesh's current VAMeshMaterial and material slots, or not at all if nothing matches any more
-	for (UStaticMeshComponent* meshComponent : affected)
+	for (USceneComponent* component : affected)
 	{
 		int32 previousCount = PrimitiveBindings.Num();
-		AddComponentPrimitives(meshComponent);
+		AddComponentPrimitives(component);
 
 		if (PrimitiveBindings.Num() > previousCount)
-			meshComponent->GetOwner()->OnEndPlay.AddUniqueDynamic(this, &AVAWorld::OnGeometryActorEndPlay);
+			component->GetOwner()->OnEndPlay.AddUniqueDynamic(this, &AVAWorld::OnGeometryActorEndPlay);
 	}
 }
 
@@ -877,6 +1148,21 @@ bool AVAWorld::ReadRenderTriangles(UStaticMesh* staticMesh, const FVAMeshKey& ke
 	return outVertices.Num() > 0;
 }
 
+bool AVAWorld::ReadMeshTriangles(UStaticMesh* staticMesh, const FVAMeshKey& key, const UBodySetup* bodySetup, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
+{
+	if (key.ConvexIndex != INDEX_NONE)
+		return ReadConvexHull(bodySetup, key.ConvexIndex, outVertices);
+
+	// The live render data, or the baked copy if a cooked build has dropped it
+	if (!ReadRenderTriangles(staticMesh, key, outVertices, outTriangleMaterials))
+		return false;
+
+	if (const USplineMeshComponent* spline = Cast<USplineMeshComponent>(key.Mesh.Get()))
+		BendAlongSpline(spline, outVertices);
+
+	return true;
+}
+
 bool AVAWorld::GetMeshRenderTriangles(UStaticMeshComponent* meshComponent, TArray<FVector>& outVertices, TArray<int32>& outTriangleMaterials) const
 {
 	UStaticMesh* staticMesh = UVAMeshMaterialUserData::GetAudioMesh(meshComponent ? meshComponent->GetStaticMesh() : nullptr);
@@ -1023,65 +1309,10 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 		// Convex hulls are closed, so they become watertight mesh primitives with the element transform baked into mesh space
 		for (int32 convexIndex = 0; convexIndex < agg.ConvexElems.Num(); convexIndex++)
 		{
-			auto readHull = [&](TArray<FVector>& vertices, TArray<int32>&)
-			{
-#if UE_VERSION_OLDER_THAN(5, 0, 0) && !WITH_CHAOS
-				// 4.27's PhysX build has no hull indices, so the cooked PhysX hull is triangulated instead. It's already in body space (element transform applied, mirroring undone) and has render winding. A copy of the element doesn't keep the cooked hull, so this reads the body setup's own
-				const FKConvexElem& convexElem = agg.ConvexElems[convexIndex];
-				TArray<FDynamicMeshVertex> hullVertices;
-				TArray<uint32> hullIndices;
-				convexElem.AddCachedSolidConvexGeom(hullVertices, hullIndices, FColor::White);
+			FVAMeshKey hullKey{ geometryOwner, 0, convexIndex };
+			auto readHull = [&](TArray<FVector>& vertices, TArray<int32>& triangleMaterials) { return ReadMeshTriangles(staticMesh, hullKey, bodySetup, vertices, triangleMaterials); };
 
-				if (hullIndices.Num() == 0)
-					return false;
-
-				vertices.Reserve(hullIndices.Num());
-
-				for (uint32 index : hullIndices)
-					vertices.Add(hullVertices[index].Position);
-
-				return true;
-#else
-				FKConvexElem convexElem = agg.ConvexElems[convexIndex];
-
-				if (convexElem.IndexData.Num() == 0)
-					convexElem.ComputeChaosConvexIndices();
-
-				if (convexElem.IndexData.Num() == 0)
-					return false;
-
-				FTransform elementTransform = convexElem.GetTransform();
-				vertices.Reserve(convexElem.IndexData.Num());
-
-				// Always inside the hull, as it's convex
-				FVector hullCentre = FVector::ZeroVector;
-
-				for (const FVector& vertex : convexElem.VertexData)
-					hullCentre += elementTransform.TransformPosition(vertex);
-
-				hullCentre /= convexElem.VertexData.Num();
-
-				// The SDK's triangle test is one-sided, otherwise rays pass into the hull from outside. IndexData is saved with the asset and its winding depends on what generated it, so each triangle is faced away from the centre
-				for (int32 i = 0; i + 2 < convexElem.IndexData.Num(); i += 3)
-				{
-					FVector a = elementTransform.TransformPosition(convexElem.VertexData[convexElem.IndexData[i]]);
-					FVector b = elementTransform.TransformPosition(convexElem.VertexData[convexElem.IndexData[i + 1]]);
-					FVector c = elementTransform.TransformPosition(convexElem.VertexData[convexElem.IndexData[i + 2]]);
-
-					// The SDK's front face normal for (a, b, c) is Cross(c - a, b - a)
-					if (FVector::DotProduct(FVector::CrossProduct(c - a, b - a), a - hullCentre) < 0.0)
-						Swap(b, c);
-
-					vertices.Add(a);
-					vertices.Add(b);
-					vertices.Add(c);
-				}
-
-				return true;
-#endif
-			};
-
-			addedSimple |= AddMeshPrimitive(FVAMeshKey{ geometryOwner, 0, convexIndex }, readHull, meshComponent, settings, meshTransform, false);
+			addedSimple |= AddMeshPrimitive(hullKey, readHull, meshComponent, settings, meshTransform, false);
 		}
 	}
 
@@ -1096,18 +1327,7 @@ void AVAWorld::AddStaticMeshPrimitives(UStaticMeshComponent* meshComponent, cons
 
 	key.Mesh = geometryOwner;
 
-	// The live render data, or the baked copy if a cooked build has dropped it
-	auto readTriangles = [&](TArray<FVector>& vertices, TArray<int32>& triangleMaterials)
-	{
-		if (!ReadRenderTriangles(staticMesh, key, vertices, triangleMaterials))
-			return false;
-
-		if (spline)
-			BendAlongSpline(spline, vertices);
-
-		return true;
-	};
-
+	auto readTriangles = [&](TArray<FVector>& vertices, TArray<int32>& triangleMaterials) { return ReadMeshTriangles(staticMesh, key, nullptr, vertices, triangleMaterials); };
 	AddMeshPrimitive(key, readTriangles, meshComponent, settings, meshTransform, settings.bUseFlatTransmission);
 }
 
@@ -1196,7 +1416,7 @@ void AVAWorld::AddLandscapePrimitive(ULandscapeHeightfieldCollisionComponent* la
 	double quadSize = landscapeComponent->CollisionScale * landscapeComponent->CollisionSizeQuads / quadsX;
 
 	// A component's quad count is 2^k - 1, so a power-of-two stride never divides it evenly. LandscapeLOD instead splits each side into equal cells, rounded up
-	const int32 stride = 1 << FMath::Clamp(LandscapeLOD, 0, 7);
+	const int32 stride = 1 << FMath::Clamp(settings.LandscapeLOD, 0, 7);
 	int32 cellsX = FMath::DivideAndRoundUp(quadsX, stride);
 	int32 cellsY = FMath::DivideAndRoundUp(quadsY, stride);
 	double cellQuadsX = (double)quadsX / cellsX;
@@ -1293,6 +1513,41 @@ int32 AVAWorld::GetHeightmapTriangleCount() const
 	return triangles;
 }
 
+#if WITH_EDITOR
+void AVAWorld::PrefetchMeshBVHs() const
+{
+	if (!GetWorld())
+		return;
+
+	TSet<FVAMeshKey> visited;
+
+	ForEachMeshInLevels(false, [&](UStaticMeshComponent*, UStaticMesh*, const FVAMeshKey& key, const UBodySetup* bodySetup)
+	{
+		bool alreadyVisited;
+		visited.Add(key, &alreadyVisited);
+
+		if (alreadyVisited)
+			return;
+
+		TArray<FVector> vertices;
+
+		if (bodySetup && !ReadConvexHull(bodySetup, key.ConvexIndex, vertices))
+			return;
+
+		FString bvhKey = MakeEditorBVHKey(key, vertices);
+
+		if (!bvhKey.IsEmpty())
+			FVAMeshBVHCache::Request(bvhKey);
+	});
+}
+#endif
+
+bool AVAWorld::SharedMeshUsedSavedBVH(const FVAMeshKey& key) const
+{
+	const FVASharedMesh* shared = SharedMeshes.Find(key);
+	return shared && shared->bUsedSavedBVH;
+}
+
 VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TArray<FVector>&, TArray<int32>&)> readVertices, const UPrimitiveComponent* meshComponent)
 {
 	if (FVASharedMesh* shared = SharedMeshes.Find(key))
@@ -1343,7 +1598,46 @@ VAMesh* AVAWorld::AcquireSharedMesh(const FVAMeshKey& key, TFunctionRef<bool(TAr
 	if (result != VA_SUCCESS && result != VA_UNCHANGED)
 		VA_ERROR_NAMED_RESULT(result, TEXT("Failed to set the permeation material of the mesh for '%s' on '%s'."), *meshComponent->GetName(), *VAActorName(meshComponent->GetOwner()));
 
-	SharedMeshes.Add(key, FVASharedMesh{ mesh, 1, vaVertices.Num() / 3 });
+	bool usedSavedBVH = false;
+
+	auto applySavedBVH = [&](const TArray<uint8>& data)
+	{
+		result = vaMeshSetBVHData(mesh, data.GetData(), data.Num());
+		usedSavedBVH = result == VA_SUCCESS;
+
+		if (!usedSavedBVH)
+			VA_WARN_NAMED_RESULT(result, TEXT("Failed to use the saved BVH data of the mesh for '%s' on '%s', so it will be built instead."), *meshComponent->GetName(), *VAActorName(meshComponent->GetOwner()));
+	};
+
+#if WITH_EDITOR
+	FString editorKey = MakeEditorBVHKey(key, vertices);
+	FVAMeshBVHCache::FData cached = editorKey.IsEmpty() ? nullptr : FVAMeshBVHCache::Find(editorKey);
+
+	if (cached.IsValid())
+		applySavedBVH(*cached);
+#endif
+
+	if (!usedSavedBVH && BakedMeshBVHs.Num() > 0)
+	{
+		const FVABakedMeshBVH* baked = BakedMeshBVHs.Find(MakePackagedBVHKey(key));
+
+#if WITH_EDITOR
+		// The mesh was edited after it was baked
+		if (baked && baked->EditorKey != editorKey)
+			baked = nullptr;
+#endif
+
+		if (baked)
+			applySavedBVH(baked->Data);
+	}
+
+#if WITH_EDITOR
+	// The SDK builds this mesh's BVH as normal, and a worker thread saves another for next time
+	if (!usedSavedBVH && !cached.IsValid() && !editorKey.IsEmpty())
+		FVAMeshBVHCache::Request(editorKey, MoveTemp(vaVertices));
+#endif
+
+	SharedMeshes.Add(key, FVASharedMesh{ mesh, 1, vertices.Num() / 3, usedSavedBVH });
 	return mesh;
 }
 

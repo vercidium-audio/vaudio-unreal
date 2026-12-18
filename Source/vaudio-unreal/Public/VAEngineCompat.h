@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/EngineVersionComparison.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 // Mesh vertex data is float on every engine, but 4.27 has no FVector3f/FVector2f because its FVector/FVector2D are already float
@@ -51,6 +53,18 @@ inline FSimpleMulticastDelegate& VAOnPostEngineInit()
 	return FCoreDelegates::OnPostEngineInit;
 #else
 	return FCoreDelegates::GetOnPostEngineInit();
+#endif
+}
+
+// The name of the package on disk that a loaded map package came from, which differs for a level instance. None if it was never saved
+inline FName VAGetLoadedPackageName(const UPackage* package)
+{
+#if UE_VERSION_OLDER_THAN(5, 0, 0)
+	// Depending on how it was loaded, this is a package name or a filename
+	FString name;
+	return FPackageName::TryConvertFilenameToLongPackageName(package->FileName.ToString(), name) ? FName(*name) : NAME_None;
+#else
+	return package->GetLoadedPath().GetPackageFName();
 #endif
 }
 
