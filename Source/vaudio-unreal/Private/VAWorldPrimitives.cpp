@@ -751,6 +751,12 @@ bool AVAWorld::ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponen
 		outSettings.PropagateMode = EVAPropagateMode::All;
 	}
 
+	// Physics ignores this mesh's simple collision and collides with its triangles, so raytrace those too. The getter resolves Project Default
+	const UBodySetup* bodySetup = mesh->GetBodySetup();
+
+	if (bodySetup && bodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple)
+		outSettings.PropagateMode = EVAPropagateMode::Visuals;
+
 	for (const FStaticMaterial& staticMaterial : mesh->GetStaticMaterials())
 	{
 		bool overridden = false;
@@ -774,7 +780,7 @@ bool AVAWorld::ResolvePrimitiveSettings(const UStaticMeshComponent* meshComponen
 	}
 
 	// Untagged meshes use their simple collision (PropagateMode All), which is one body with one physical material, so that beats the slots. A mesh matched only by it is raytraced by its collision alone
-	UBodySetup* simpleCollision = GetSimpleCollision(meshComponent, mesh);
+	UBodySetup* simpleCollision = outSettings.PropagateMode != EVAPropagateMode::Visuals ? GetSimpleCollision(meshComponent, mesh) : nullptr;
 
 	if (simpleCollision && ResolveCollisionMaterial(meshComponent->BodyInstance, simpleCollision, outSettings.MaterialId))
 		return true;

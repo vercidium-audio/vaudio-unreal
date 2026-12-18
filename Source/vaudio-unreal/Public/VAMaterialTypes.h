@@ -35,7 +35,7 @@ enum class EVAMaterial : uint8
 	WoodOutdoor      UMETA(DisplayName = "Wood (Outdoor)"),
 };
 
-// Which of a static mesh's geometry becomes raytracing geometry, matching the Godot vercidium_audio_propagate metadata
+// Which of a static mesh's geometry becomes raytracing geometry, matching the Godot vercidium_audio_propagate metadata. Meshes set to Use Complex Collision As Simple always use Visuals
 UENUM(BlueprintType)
 enum class EVAPropagateMode : uint8
 {

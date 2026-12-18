@@ -61,7 +61,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "AudioMesh == nullptr && bOverridePermeationMaterial", EditConditionHides))
 	FVAMaterialChoice PermeationMaterial;
 
-	// Whether simple collision or render triangles are added to the raytracing simulation
+	// Whether simple collision or render triangles are added to the raytracing simulation. Meshes set to Use Complex Collision As Simple always use Visuals
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio", meta = (EditCondition = "AudioMesh == nullptr", EditConditionHides))
 	EVAPropagateMode PropagateMode = EVAPropagateMode::All;
 
