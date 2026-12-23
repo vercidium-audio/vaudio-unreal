@@ -13,7 +13,7 @@ class UMaterialInstanceDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FVAOnVisualisationDataReceived, const TArray<FVector>&, Positions, const TArray<FVector>&, Normals);
 
-UCLASS(ClassGroup = ("Vercidium Audio"), meta = (BlueprintSpawnableComponent), DisplayName = "VAVisualisation")
+UCLASS(ClassGroup = VercidiumAudio, meta = (BlueprintSpawnableComponent), DisplayName = "VAVisualisation")
 class VAUDIOUNREAL_API UVAVisualisation : public USceneComponent
 {
 	GENERATED_BODY()

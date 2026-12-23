@@ -7,7 +7,7 @@
 #include "VALandscapeSettingsComponent.generated.h"
 
 // Add to a Landscape actor to raytrace it with different settings to the VAWorld's. In World Partition levels, add it to the Landscape itself and its streaming proxies use it too
-UCLASS(ClassGroup = ("Vercidium Audio"), meta = (BlueprintSpawnableComponent), DisplayName = "VALandscapeSettings")
+UCLASS(ClassGroup = VercidiumAudio, meta = (BlueprintSpawnableComponent), DisplayName = "VALandscapeSettings")
 class VAUDIOUNREAL_API UVALandscapeSettingsComponent : public UActorComponent
 {
 	GENERATED_BODY()
