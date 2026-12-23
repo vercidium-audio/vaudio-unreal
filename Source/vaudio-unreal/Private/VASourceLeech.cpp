@@ -142,10 +142,12 @@ void AVASourceLeech::Tick(float DeltaTime)
 void AVASourceLeech::UpdateMultipliers()
 {
 	Playback.SetVolumeMultiplier(VolumeMultiplier);
-	Playback.SetPitchMultiplier(PitchMultiplier);
 
 	// Found every tick, as the VAWorld may begin play after this actor
-	if (AVAWorld* audioWorld = AVAWorld::Find(this))
+	AVAWorld* audioWorld = AVAWorld::Find(this);
+	Playback.SetPitchMultiplier(PitchMultiplier * (audioWorld ? audioWorld->GetDopplerPitch(GetActorLocation(), Velocity) : 1.0f));
+
+	if (audioWorld)
 		Playback.SetDryOutputEnabled(!audioWorld->IsReverbOnly(bReverbOnly));
 }
 

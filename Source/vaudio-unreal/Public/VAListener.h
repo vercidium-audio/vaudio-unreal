@@ -48,6 +48,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Listener")
 	bool bAutoFollowCamera = true;
 
+	// How fast this listener is moving, in world units per second, for the doppler effect. This doesn't move the listener, and isn't calculated from its movement, so you must set it yourself. See also the VAWorld's DopplerScale
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Listener")
+	FVector Velocity = FVector::ZeroVector;
+
 	// --- Reverb ---
 
 	// This submix applies reverb to sounds created by this listener. Its reverb is silent until the listener's first reverb, rather than the engine's default reverb, so VASourceRelative and PlaySoundRelative wait for that reverb before playing

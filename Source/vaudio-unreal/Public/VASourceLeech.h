@@ -49,6 +49,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source", meta = (ClampMin = "0.01", UIMax = "4.0"))
 	float PitchMultiplier = 1.0f;
 
+	// How fast this source is moving, in world units per second, for the doppler effect. This doesn't move the source, and isn't calculated from its movement, so you must set it yourself. See also the VAWorld's DopplerScale
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
+	FVector Velocity = FVector::ZeroVector;
+
 	// Silences this source's direct audio but keeps its reverb send. The VAWorld's bReverbOnly does this for every source
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
 	bool bReverbOnly = false;

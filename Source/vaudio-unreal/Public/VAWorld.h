@@ -140,6 +140,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "1.0", ClampMax = "100000.0", Delta = "1.0"))
 	float SpeedOfSound = 343.0f;
 
+	// Scales the doppler pitch shift of moving sources and listeners. 0 turns doppler off
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.0", UIMax = "4.0"))
+	float DopplerScale = 1.0f;
+
 #if 0 // VA_UE4
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|World", meta = (ClampMin = "0.000000001"))
 	float Epsilon = 0.01f;
@@ -433,6 +437,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vercidium Audio", meta = (WorldContext = "WorldContextObject"))
 	static AVAWorld* Find(const UObject* WorldContextObject);
 
+	// The doppler pitch multiplier for a source at this location moving at this velocity, relative to the current listener. 1 when there's no listener
+	float GetDopplerPitch(const FVector& Location, const FVector& Velocity) const;
+
 	// Whether a source plays only its reverb: its own bReverbOnly, or this VAWorld's
 	bool IsReverbOnly(bool bSourceReverbOnly) const { return bSourceReverbOnly || bReverbOnly; }
 
@@ -473,8 +480,9 @@ public:
 	// LocationType picks where the sound plays (see EVALeechLocation), e.g. one emitter in the middle of a room can play sounds anywhere in it. The muffling and reverb always come from the emitter's position.
 	// Does nothing if the sound or emitter is missing, the emitter is a listener, no VAListener has begun play, the emitter is silenced by world bounds, or there's no audio device.
 	// bCullWhenOutOfRange works like FVAOneShotSettings::bCullWhenOutOfRange.
+	// Velocity is how fast the sound is moving, in world units per second, for the doppler effect. It doesn't move the sound.
 	UFUNCTION(BlueprintCallable, Category = "Vercidium Audio")
-	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType = EVALeechLocation::EmitterPosition, FVector Location = FVector::ZeroVector, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr, bool bCullWhenOutOfRange = true);
+	static void PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType = EVALeechLocation::EmitterPosition, FVector Location = FVector::ZeroVector, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, USoundAttenuation* AttenuationSettings = nullptr, bool bCullWhenOutOfRange = true, FVector Velocity = FVector::ZeroVector);
 
 	// Get the number of sounds started by PlaySoundAtLocation, PlaySoundAttached, PlaySoundRelative and PlaySoundLeech
 	int32 GetOneShotCount() const { return OneShots.Num(); }
@@ -650,7 +658,7 @@ private:
 	void ReleaseOneShotComponent(UAudioComponent* component);
 
 	void StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, float pitchMultiplier);
-	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange);
+	void StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange, const FVector& velocity);
 	// A new one-shot with its own SDK emitter at the location, targeted by the listener. function names it in warnings and the debug window. Null if it can't start
 	FVAOneShot* AddHandleOneShot(const TCHAR* function, USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings, bool raytraceOnce);
 
@@ -658,7 +666,7 @@ private:
 	void StartAttachedOneShot(USoundBase* sound, const FVector& location, const FVAOneShotSettings& settings, USceneComponent* attachParent, FName attachPointName, bool stopWhenAttachedToDestroyed);
 
 	// A new one-shot with the world's dry output state
-	FVAOneShot& AddOneShot(float volumeMultiplier, float pitchMultiplier);
+	FVAOneShot& AddOneShot(float volumeMultiplier, float pitchMultiplier, const FVector& velocity);
 
 	// Parks the component until the results are ready, or plays it straight away if they already are
 	void WaitToPlayOneShot(FVAOneShot& oneShot, UAudioComponent* component);
@@ -666,6 +674,7 @@ private:
 	bool IsOneShotReady(const FVAOneShot& oneShot) const;
 	bool IsOneShotSilencedByBounds(const FVAOneShot& oneShot) const;
 	void ApplyOneShotResults(FVAOneShot& oneShot);
+	void ApplyOneShotDoppler(FVAOneShot& oneShot);
 	void PlayPendingOneShot(FVAOneShot& oneShot);
 
 	// Moves an attached one-shot's SDK emitter to its parent. False if the parent was destroyed and it should stop with it

@@ -146,6 +146,24 @@ bool AVAWorld::IsSilencedByBounds(const FVector& position, bool bClampPosition) 
 	return bEmittersOutsideTheWorldAreMuffled && IsOutsideBounds(position, bClampPosition);
 }
 
+// Unreal's audio components have no velocity, so doppler is applied through their pitch
+float AVAWorld::GetDopplerPitch(const FVector& Location, const FVector& Velocity) const
+{
+	if (!CurrentListener || DopplerScale <= 0.0f)
+		return 1.0f;
+
+	// In world units per second, like the velocities
+	const float speedOfSound = SpeedOfSound / FMath::Max(0.0001f, MetersPerUnit);
+
+	// Kept below the speed of sound, where the pitch would be infinite or 0
+	const float maxSpeed = speedOfSound * 0.95f;
+	const FVector direction = (CurrentListener->GetActorLocation() - Location).GetSafeNormal();
+	const float sourceSpeed = FMath::Min(static_cast<float>(FVector::DotProduct(Velocity, direction)) * DopplerScale, maxSpeed);
+	const float listenerSpeed = FMath::Min(static_cast<float>(FVector::DotProduct(CurrentListener->Velocity, direction)) * DopplerScale, maxSpeed);
+
+	return (speedOfSound - listenerSpeed) / (speedOfSound - sourceSpeed);
+}
+
 void AVAWorld::FollowListener(bool bForce)
 {
 	if (!World || BoundsFollow != EVABoundsFollow::Listener || !CurrentListener)
@@ -374,6 +392,7 @@ static AVASource* VASpawnOneShot(const TCHAR* function, UWorld* world, USoundBas
 
 	source->VolumeMultiplier = settings.VolumeMultiplier;
 	source->PitchMultiplier = settings.PitchMultiplier;
+	source->Velocity = settings.Velocity;
 	source->AttenuationSettings = settings.AttenuationSettings;
 
 	source->ReverbRayCount = settings.ReverbRayCount;
@@ -528,7 +547,7 @@ static FVector VALeechLocation(const AVAEmitter* emitter, EVALeechLocation locat
 	}
 }
 
-void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType, FVector Location, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings, bool bCullWhenOutOfRange)
+void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLocation LocationType, FVector Location, float VolumeMultiplier, float PitchMultiplier, USoundAttenuation* AttenuationSettings, bool bCullWhenOutOfRange, FVector Velocity)
 {
 	if (!Sound || !IsValid(Emitter))
 	{
@@ -554,7 +573,7 @@ void AVAWorld::PlaySoundLeech(USoundBase* Sound, AVAEmitter* Emitter, EVALeechLo
 	if (VARejectLooping(TEXT("PlaySoundLeech"), Sound, TEXT("a VASourceLeech")))
 		return;
 
-	audioWorld->StartLeechOneShot(Sound, Emitter, VALeechLocation(Emitter, LocationType, Location), VolumeMultiplier, PitchMultiplier, AttenuationSettings, bCullWhenOutOfRange);
+	audioWorld->StartLeechOneShot(Sound, Emitter, VALeechLocation(Emitter, LocationType, Location), VolumeMultiplier, PitchMultiplier, AttenuationSettings, bCullWhenOutOfRange, Velocity);
 }
 
 // Mirrors FAudioDevice::CreateComponent, which doesn't create short sounds that start out of range of every listener
@@ -659,13 +678,13 @@ void AVAWorld::StartRelativeOneShot(USoundBase* sound, float volumeMultiplier, f
 	if (!component)
 		return;
 
-	FVAOneShot& oneShot = AddOneShot(volumeMultiplier, pitchMultiplier);
+	FVAOneShot& oneShot = AddOneShot(volumeMultiplier, pitchMultiplier, FVector::ZeroVector);
 	oneShot.bRelative = true;
 
 	WaitToPlayOneShot(oneShot, component);
 }
 
-void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange)
+void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const FVector& location, float volumeMultiplier, float pitchMultiplier, USoundAttenuation* attenuation, bool cullWhenOutOfRange, const FVector& velocity)
 {
 	// The bounds apply to the emitter, as it's what's raytraced, while the audibility check uses where the sound plays
 	if (!VACanStartOneShot(this, TEXT("PlaySoundLeech"), sound, emitter->GetActorLocation(), emitter->bClampPosition, false))
@@ -676,7 +695,7 @@ void AVAWorld::StartLeechOneShot(USoundBase* sound, AVAEmitter* emitter, const F
 	if (!component)
 		return;
 
-	FVAOneShot& oneShot = AddOneShot(volumeMultiplier, pitchMultiplier);
+	FVAOneShot& oneShot = AddOneShot(volumeMultiplier, pitchMultiplier, velocity);
 	oneShot.Emitter = emitter;
 
 	WaitToPlayOneShot(oneShot, component);
@@ -707,7 +726,7 @@ FVAOneShot* AVAWorld::AddHandleOneShot(const TCHAR* function, USoundBase* sound,
 
 	CurrentListener->AddListenerTarget(handle, name);
 
-	FVAOneShot& oneShot = AddOneShot(settings.VolumeMultiplier, settings.PitchMultiplier);
+	FVAOneShot& oneShot = AddOneShot(settings.VolumeMultiplier, settings.PitchMultiplier, settings.Velocity);
 	oneShot.Handle = handle;
 	oneShot.Location = location;
 	oneShot.Name = name;
@@ -743,12 +762,14 @@ void AVAWorld::StartAttachedOneShot(USoundBase* sound, const FVector& location, 
 	WaitToPlayOneShot(*oneShot, AcquireOneShotComponent(sound, settings.AttenuationSettings, &location, settings.bCullWhenOutOfRange, attachParent, attachPointName));
 }
 
-FVAOneShot& AVAWorld::AddOneShot(float volumeMultiplier, float pitchMultiplier)
+FVAOneShot& AVAWorld::AddOneShot(float volumeMultiplier, float pitchMultiplier, const FVector& velocity)
 {
 	FVAOneShot& oneShot = OneShots.AddDefaulted_GetRef();
 	oneShot.Playback.bAutoDestroy = false;
 	oneShot.Playback.bTrackPlaybackTime = false;
 	oneShot.Playback.SetVolumeMultiplier(volumeMultiplier);
+	oneShot.PitchMultiplier = pitchMultiplier;
+	oneShot.Velocity = velocity;
 	oneShot.Playback.SetPitchMultiplier(pitchMultiplier);
 	oneShot.Playback.SetDryOutputEnabled(!bReverbOnly);
 	return oneShot;
@@ -789,8 +810,33 @@ bool AVAWorld::IsOneShotSilencedByBounds(const FVAOneShot& oneShot) const
 	return emitter && emitter->IsSilencedByBounds();
 }
 
+void AVAWorld::ApplyOneShotDoppler(FVAOneShot& oneShot)
+{
+	// Plays at the listener
+	if (oneShot.bRelative)
+		return;
+
+	FVector location = oneShot.Location;
+
+	// A leech can play away from its emitter, so only its component knows where it is
+	if (!oneShot.Handle)
+	{
+		const TArray<UAudioComponent*>& components = oneShot.Playback.GetComponents();
+		const UAudioComponent* component = oneShot.PendingComponent ? oneShot.PendingComponent : components.Num() > 0 ? components[0] : nullptr;
+
+		if (!IsValid(component))
+			return;
+
+		location = component->GetComponentLocation();
+	}
+
+	oneShot.Playback.SetPitchMultiplier(oneShot.PitchMultiplier * GetDopplerPitch(location, oneShot.Velocity));
+}
+
 void AVAWorld::ApplyOneShotResults(FVAOneShot& oneShot)
 {
+	ApplyOneShotDoppler(oneShot);
+
 	if (oneShot.bRelative)
 	{
 		AVASourceRelative::ApplyListenerReverbSend(oneShot.Playback, this, this, OneShotWarnedListener);

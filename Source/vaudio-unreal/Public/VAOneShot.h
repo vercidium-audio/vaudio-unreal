@@ -41,6 +41,10 @@ struct VAUDIOUNREAL_API FVAOneShotSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source", meta = (ClampMin = "0.01", UIMax = "4.0"))
 	float PitchMultiplier = 1.0f;
 
+	// How fast the sound is moving, in world units per second, for the doppler effect. This doesn't move the sound, and is fixed for the sound's lifetime. See also the VAWorld's DopplerScale
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
+	FVector Velocity = FVector::ZeroVector;
+
 	// Used instead of the sound's own Sound Attenuation when set
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vercidium Audio|Source")
 	USoundAttenuation* AttenuationSettings = nullptr;
@@ -149,6 +153,10 @@ struct FVAOneShot
 	FString Name;
 
 	bool bRelative = false;
+
+	// Combined every tick into the playback's pitch, as doppler depends on where the listener is
+	float PitchMultiplier = 1.0f;
+	FVector Velocity = FVector::ZeroVector;
 
 	// Waiting for the results before playing
 	bool bPending = false;
